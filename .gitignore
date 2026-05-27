@@ -14,3 +14,7 @@ dist/
 # Vulnerability docs — intentionally excluded from repo
 VULNERABILITIES.md
 .env
+
+# Seed script deps
+scripts/node_modules/
+scripts/package-lock.json

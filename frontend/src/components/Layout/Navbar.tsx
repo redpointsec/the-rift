@@ -11,12 +11,12 @@ export default function Navbar({ username }: { username: string }) {
   return (
     <nav className="navbar">
       <Link to="/" className="nav-brand">
-        SocialBook
+        The Rift
       </Link>
       <div className="nav-right">
         <span className="nav-username">{username}</span>
         <button onClick={logout} className="btn-logout">
-          Log out
+          Leave Rift
         </button>
       </div>
     </nav>
