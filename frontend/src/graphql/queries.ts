@@ -12,3 +12,41 @@ export const ME = gql`
     }
   }
 `;
+
+export const GET_USER = gql`
+  query GetUser($username: String!) {
+    getUser(username: $username) {
+      id
+      username
+      bio
+      profilePicture
+      isPrivate
+    }
+  }
+`;
+
+export const SEARCH_USERS = gql`
+  query SearchUsers($query: String!) {
+    searchUsers(query: $query) {
+      id
+      username
+      profilePicture
+    }
+  }
+`;
+
+export const GET_FRIENDS = gql`
+  query GetFriends($userId: ID!) {
+    getFriends(userId: $userId) {
+      id
+      username
+      profilePicture
+    }
+  }
+`;
+
+export const GET_FRIEND_STATUS = gql`
+  query GetFriendStatus($userId: ID!) {
+    getFriendStatus(userId: $userId)
+  }
+`;

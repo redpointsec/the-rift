@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
+import SearchBar from "./SearchBar";
 
 export default function Navbar({ username }: { username: string }) {
   const navigate = useNavigate();
@@ -13,8 +14,13 @@ export default function Navbar({ username }: { username: string }) {
       <Link to="/" className="nav-brand">
         The Rift
       </Link>
+      <div className="nav-center">
+        <SearchBar />
+      </div>
       <div className="nav-right">
-        <span className="nav-username">{username}</span>
+        <Link to={`/profile/${username}`} className="nav-username">
+          {username}
+        </Link>
         <button onClick={logout} className="btn-logout">
           Leave Rift
         </button>
