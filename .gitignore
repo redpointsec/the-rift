@@ -10,3 +10,7 @@ dist/
 
 # OS
 .DS_Store
+
+# Vulnerability docs — intentionally excluded from repo
+VULNERABILITIES.md
+.env
