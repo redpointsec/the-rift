@@ -50,3 +50,17 @@ export const GET_FRIEND_STATUS = gql`
     getFriendStatus(userId: $userId)
   }
 `;
+
+export const GET_USER_POSTS = gql`
+  query GetUserPosts($userId: ID!) {
+    getUserPosts(userId: $userId) {
+      id
+      authorId
+      authorUsername
+      authorPicture
+      content
+      imageUrl
+      createdAt
+    }
+  }
+`;

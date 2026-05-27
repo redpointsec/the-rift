@@ -470,6 +470,224 @@ body {
   opacity: 0.35;
 }
 
+/* ── Two-column profile layout ─────────────────── */
+.profile-content {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  gap: 20px;
+  padding: 0 28px;
+  align-items: start;
+}
+
+.profile-main { display: flex; flex-direction: column; gap: 12px; }
+
+.profile-sidebar { display: flex; flex-direction: column; gap: 12px; }
+
+.sidebar-card {
+  background: var(--surface);
+  border: 1px solid var(--border-gold);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+/* ── Bio editor ────────────────────────────────── */
+.bio-display { display: flex; flex-direction: column; gap: 4px; }
+
+.bio-empty { color: var(--muted); font-style: italic; font-size: 13px; }
+
+.bio-edit-btn {
+  align-self: flex-start;
+  background: transparent;
+  border: none;
+  color: var(--teal);
+  cursor: pointer;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  padding: 2px 0;
+  text-decoration: underline;
+  text-transform: uppercase;
+  transition: color 0.15s;
+}
+
+.bio-edit-btn:hover { color: var(--gold); }
+
+.bio-editor { display: flex; flex-direction: column; gap: 8px; }
+
+.bio-textarea {
+  background: rgba(0,0,0,0.4);
+  border: 1px solid var(--border-gold);
+  border-radius: var(--radius);
+  color: var(--gold-light);
+  font-family: var(--font-body);
+  font-size: 14px;
+  outline: none;
+  padding: 10px 12px;
+  resize: vertical;
+  width: 100%;
+  transition: border-color 0.15s;
+}
+
+.bio-textarea:focus { border-color: var(--gold); }
+
+.bio-editor-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+.bio-cancel-btn {
+  background: transparent;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 14px;
+  transition: border-color 0.15s;
+}
+
+.bio-cancel-btn:hover { border-color: var(--text); color: var(--text); }
+
+.bio-save-btn {
+  background: var(--teal);
+  border: none;
+  border-radius: var(--radius);
+  color: var(--bg);
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 6px 16px;
+  text-transform: uppercase;
+  transition: filter 0.15s;
+}
+
+.bio-save-btn:hover:not(:disabled) { filter: brightness(1.15); }
+.bio-save-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ── Create post ───────────────────────────────── */
+.create-post {
+  background: var(--surface);
+  border: 1px solid var(--border-gold);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.create-post-textarea {
+  background: rgba(0,0,0,0.35);
+  border: 1px solid rgba(120,90,40,0.3);
+  border-radius: var(--radius);
+  color: var(--gold-light);
+  font-family: var(--font-body);
+  font-size: 14px;
+  outline: none;
+  padding: 10px 12px;
+  resize: none;
+  width: 100%;
+  transition: border-color 0.2s;
+}
+
+.create-post-textarea:focus { border-color: var(--gold); }
+.create-post-textarea::placeholder { color: var(--muted); }
+
+.create-post-footer {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.char-count { color: var(--muted); font-size: 12px; }
+
+.btn-post {
+  background: linear-gradient(180deg, var(--teal) 0%, var(--teal-dark) 100%);
+  border: none;
+  border-radius: var(--radius);
+  color: var(--bg);
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 8px 18px;
+  text-transform: uppercase;
+  transition: filter 0.15s;
+}
+
+.btn-post:hover:not(:disabled) { filter: brightness(1.15); }
+.btn-post:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ── Post cards ────────────────────────────────── */
+.posts-feed { display: flex; flex-direction: column; gap: 10px; }
+
+.post-card {
+  background: var(--surface);
+  border: 1px solid var(--border-gold);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.post-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.post-author-link {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  text-decoration: none;
+}
+
+.post-author-avatar {
+  background: var(--surface2);
+  border: 1px solid rgba(200,155,60,0.3);
+  border-radius: 50%;
+  height: 36px;
+  object-fit: cover;
+  width: 36px;
+}
+
+.post-author-name {
+  color: var(--gold);
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.15s;
+}
+
+.post-author-link:hover .post-author-name { color: var(--gold-light); }
+
+.post-timestamp { color: var(--muted); font-size: 12px; }
+
+.post-content { color: var(--text); font-size: 15px; line-height: 1.55; }
+
+.no-posts {
+  background: var(--surface);
+  border: 1px solid var(--border-gold);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 14px;
+  padding: 32px;
+  text-align: center;
+}
+
+/* ── Locked section ────────────────────────────── */
+.locked-section {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border-gold);
+  border-radius: var(--radius);
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+}
+
+.lock-glyph { color: var(--border-gold); font-size: 24px; }
+
+/* ── Friends in sidebar ────────────────────────── */
 .friends-section { padding: 0 28px; }
 
 .friends-grid {
