@@ -1,16 +1,18 @@
 import { useState } from "react";
-import { useMutation } from "@apollo/client";
+import { useApolloClient, useMutation } from "@apollo/client";
 import { Link, useNavigate } from "react-router-dom";
 import { LOGIN } from "../../graphql/mutations";
 
 export default function Login() {
   const navigate = useNavigate();
+  const apolloClient = useApolloClient();
   const [fields, setFields] = useState({ username: "", password: "" });
   const [error, setError] = useState("");
 
   const [login, { loading }] = useMutation(LOGIN, {
-    onCompleted(data) {
+    async onCompleted(data) {
       localStorage.setItem("auth_token", data.login.token);
+      await apolloClient.clearStore();
       navigate("/");
     },
     onError(err) {

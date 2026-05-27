@@ -11,7 +11,7 @@ pub fn format_dt(dt: BsonDateTime) -> String {
         .to_rfc3339()
 }
 
-// ── User ────────────────────────────────────────────────────────────────────
+// ── User ─────────────────────────────────────────────────────────────────────
 
 #[derive(SimpleObject, Clone)]
 pub struct User {
@@ -47,7 +47,7 @@ pub fn user_doc_to_gql(doc: UserDoc, id: String) -> User {
     }
 }
 
-// ── Post ────────────────────────────────────────────────────────────────────
+// ── Post ─────────────────────────────────────────────────────────────────────
 
 #[derive(SimpleObject, Clone)]
 pub struct Post {
@@ -57,5 +57,23 @@ pub struct Post {
     pub author_picture: Option<String>,
     pub content: String,
     pub image_url: Option<String>,
+    pub created_at: String,
+    pub like_count: i64,
+    pub liked_by_me: bool,
+    pub comment_count: i64,
+}
+
+// ── Comment ──────────────────────────────────────────────────────────────────
+
+#[derive(SimpleObject, Clone)]
+pub struct Comment {
+    pub id: String,
+    pub post_id: String,
+    pub author_id: String,
+    pub author_username: String,
+    pub author_picture: Option<String>,
+    pub content: String,
+    pub like_count: i64,
+    pub liked_by_me: bool,
     pub created_at: String,
 }

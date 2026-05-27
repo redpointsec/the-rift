@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useMutation, useQuery } from "@apollo/client";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@apollo/client";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Navbar from "./components/Layout/Navbar";
 import Login from "./components/Auth/Login";
@@ -7,23 +7,50 @@ import Register from "./components/Auth/Register";
 import ProfilePage from "./components/Profile/ProfilePage";
 import PostCard, { PostData } from "./components/Post/PostCard";
 import CreatePost from "./components/Post/CreatePost";
-import { ME } from "./graphql/queries";
-import { CREATE_POST } from "./graphql/mutations";
+import { ME, GET_FEED } from "./graphql/queries";
 
-// Simple inline feed post box + placeholder
-function Feed({ username }: { username: string }) {
+function Feed() {
+  const { data, loading } = useQuery(GET_FEED);
   const [posts, setPosts] = useState<PostData[]>([]);
+  const loadedRef = useRef(false);
+
+  useEffect(() => {
+    if (data?.getFeed && !loadedRef.current) {
+      loadedRef.current = true;
+      setPosts(
+        data.getFeed.map((p: any) => ({
+          id: p.id,
+          authorId: p.authorId,
+          authorUsername: p.authorUsername,
+          authorPicture: p.authorPicture,
+          content: p.content,
+          createdAt: p.createdAt,
+          likeCount: p.likeCount ?? 0,
+          likedByMe: p.likedByMe ?? false,
+          commentCount: p.commentCount ?? 0,
+        }))
+      );
+    }
+  }, [data]);
 
   return (
     <main className="feed-page">
-      <CreatePost onPost={() => {}} />
-      {posts.length === 0 ? (
+      <CreatePost onPost={(post) => setPosts((prev) => [post, ...prev])} />
+      {loading && posts.length === 0 ? (
+        <div className="loading">Loading the Rift…</div>
+      ) : posts.length === 0 ? (
         <div className="feed-placeholder">
           Search for champions above, add them as friends, and their posts will appear here.
         </div>
       ) : (
         <div className="posts-feed">
-          {posts.map((p) => <PostCard key={p.id} post={p} />)}
+          {posts.map((p) => (
+            <PostCard
+              key={p.id}
+              post={p}
+              onDelete={() => setPosts((prev) => prev.filter((q) => q.id !== p.id))}
+            />
+          ))}
         </div>
       )}
     </main>
@@ -45,7 +72,7 @@ function ProtectedApp() {
     <>
       <Navbar username={username} />
       <Routes>
-        <Route path="/" element={<Feed username={username} />} />
+        <Route path="/" element={<Feed />} />
         <Route path="/profile/:username" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

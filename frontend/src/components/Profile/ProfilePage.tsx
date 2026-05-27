@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
 import { Link, useParams } from "react-router-dom";
-import { ADD_FRIEND, REMOVE_FRIEND, UPDATE_BIO } from "../../graphql/mutations";
+import {
+  ADD_FRIEND, REMOVE_FRIEND, UPDATE_BIO,
+  ACCEPT_FRIEND_REQUEST, DECLINE_FRIEND_REQUEST,
+} from "../../graphql/mutations";
 import { GET_FRIEND_STATUS, GET_FRIENDS, GET_USER, GET_USER_POSTS, ME } from "../../graphql/queries";
 import PostCard, { PostData } from "../Post/PostCard";
 import CreatePost from "../Post/CreatePost";
@@ -51,27 +54,53 @@ function BioEditor({ bio, onSaved }: { bio?: string; onSaved: () => void }) {
   );
 }
 
-// ── Friend toggle button ──────────────────────────────────────────────────────
+// ── Friend button ─────────────────────────────────────────────────────────────
 function FriendButton({ userId, status, onToggle }: {
   userId: string;
   status: string;
   onToggle: () => void;
 }) {
-  const isFriends = status === "friends";
   const [add, { loading: adding }] = useMutation(ADD_FRIEND, { variables: { userId }, onCompleted: onToggle });
   const [remove, { loading: removing }] = useMutation(REMOVE_FRIEND, { variables: { userId }, onCompleted: onToggle });
+  const [accept, { loading: accepting }] = useMutation(ACCEPT_FRIEND_REQUEST, { variables: { userId }, onCompleted: onToggle });
+  const [decline, { loading: declining }] = useMutation(DECLINE_FRIEND_REQUEST, { variables: { userId }, onCompleted: onToggle });
+
+  const busy = adding || removing || accepting || declining;
+
+  if (status === "pending_received") {
+    return (
+      <div className="friend-request-actions">
+        <button className="btn-accept-request" disabled={busy} onClick={() => accept()}>
+          {accepting ? "…" : "✓ Accept"}
+        </button>
+        <button className="btn-decline-request" disabled={busy} onClick={() => decline()}>
+          {declining ? "…" : "✕ Decline"}
+        </button>
+      </div>
+    );
+  }
+
+  if (status === "pending_sent") {
+    return (
+      <button className="btn-friend pending-sent" disabled={busy} onClick={() => remove()}>
+        {removing ? "…" : "Request Sent"}
+      </button>
+    );
+  }
+
+  const isFriends = status === "friends";
   return (
     <button
       className={`btn-friend ${isFriends ? "is-friends" : ""}`}
-      disabled={adding || removing}
+      disabled={busy}
       onClick={() => isFriends ? remove() : add()}
     >
-      {adding || removing ? "…" : isFriends ? "✓ Friends" : "+ Add Friend"}
+      {busy ? "…" : isFriends ? "✓ Friends" : "+ Add Friend"}
     </button>
   );
 }
 
-// ── Friends grid (shared) ────────────────────────────────────────────────────
+// ── Friends grid ─────────────────────────────────────────────────────────────
 function FriendsGrid({ friends }: { friends: { id: string; username: string; profilePicture?: string }[] }) {
   return (
     <div className="sidebar-card">
@@ -97,7 +126,7 @@ function FriendsGrid({ friends }: { friends: { id: string; username: string; pro
   );
 }
 
-// ── Locked placeholder ───────────────────────────────────────────────────────
+// ── Locked placeholder ────────────────────────────────────────────────────────
 function Locked({ label }: { label: string }) {
   return (
     <div className="locked-section">
@@ -107,13 +136,11 @@ function Locked({ label }: { label: string }) {
   );
 }
 
-// ── Main profile page ────────────────────────────────────────────────────────
+// ── Main profile page ─────────────────────────────────────────────────────────
 export default function ProfilePage() {
   const { username } = useParams<{ username: string }>();
+  const [deletedPostIds, setDeletedPostIds] = useState<Set<string>>(new Set());
 
-  // ME is already cached by ProtectedApp — this hits the cache instantly.
-  // Comparing usernames here avoids waiting on getFriendStatus to determine
-  // whether this is our own profile (eliminates the flash of wrong state).
   const { data: meData } = useQuery(ME);
   const isSelf = !!meData?.me && meData.me.username === username;
 
@@ -126,7 +153,7 @@ export default function ProfilePage() {
 
   const { data: statusData, refetch: refetchStatus } = useQuery(GET_FRIEND_STATUS, {
     variables: { userId: user?.id },
-    skip: !user?.id || isSelf,  // skip for own profile — we already know
+    skip: !user?.id || isSelf,
   });
 
   const { data: friendsData, refetch: refetchFriends } = useQuery(GET_FRIENDS, {
@@ -139,19 +166,24 @@ export default function ProfilePage() {
     skip: !user?.id,
   });
 
-  // For own profile friendStatus is "self"; for others, use the query result.
   const friendStatus = isSelf ? "self" : (statusData?.getFriendStatus as string | undefined);
   const friends = friendsData?.getFriends ?? [];
-  const posts: PostData[] = (postsData?.getUserPosts ?? []).map((p: any) => ({
-    id: p.id,
-    authorUsername: p.authorUsername,
-    authorPicture: p.authorPicture,
-    content: p.content,
-    createdAt: p.createdAt,
-  }));
+  const posts: PostData[] = (postsData?.getUserPosts ?? [])
+    .map((p: any) => ({
+      id: p.id,
+      authorId: p.authorId,
+      authorUsername: p.authorUsername,
+      authorPicture: p.authorPicture,
+      content: p.content,
+      createdAt: p.createdAt,
+      likeCount: p.likeCount ?? 0,
+      likedByMe: p.likedByMe ?? false,
+      commentCount: p.commentCount ?? 0,
+    }))
+    .filter((p: PostData) => !deletedPostIds.has(p.id));
 
   const isFriend = friendStatus === "friends";
-  const isStranger = !isSelf && friendStatus === "none";
+  const isStranger = !isSelf && (friendStatus === "none" || friendStatus === "pending_sent" || friendStatus === "pending_received");
   const statusKnown = isSelf || friendStatus !== undefined;
 
   if (userLoading) return <div className="loading">Summoning…</div>;
@@ -203,7 +235,7 @@ export default function ProfilePage() {
       <div className="profile-content">
         {/* Main column — posts */}
         <div className="profile-main">
-          {isSelf && <CreatePost onPost={() => refetchPosts()} />}
+          {isSelf && <CreatePost onPost={() => { refetchPosts(); }} />}
 
           {isStranger ? (
             <Locked label={`Add ${user.username} as a friend to see their posts.`} />
@@ -211,7 +243,13 @@ export default function ProfilePage() {
             <div className="no-posts">Nothing posted yet. The Rift is quiet.</div>
           ) : (
             <div className="posts-feed">
-              {posts.map((p) => <PostCard key={p.id} post={p} />)}
+              {posts.map((p) => (
+                <PostCard
+                  key={p.id}
+                  post={p}
+                  onDelete={() => setDeletedPostIds((prev) => new Set([...prev, p.id]))}
+                />
+              ))}
             </div>
           )}
         </div>

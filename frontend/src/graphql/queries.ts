@@ -61,6 +61,42 @@ export const GET_USER_POSTS = gql`
       content
       imageUrl
       createdAt
+      likeCount
+      likedByMe
+      commentCount
+    }
+  }
+`;
+
+export const GET_FEED = gql`
+  query GetFeed {
+    getFeed {
+      id
+      authorId
+      authorUsername
+      authorPicture
+      content
+      imageUrl
+      createdAt
+      likeCount
+      likedByMe
+      commentCount
+    }
+  }
+`;
+
+export const GET_COMMENTS = gql`
+  query GetComments($postId: ID!) {
+    getComments(postId: $postId) {
+      id
+      postId
+      authorId
+      authorUsername
+      authorPicture
+      content
+      likeCount
+      likedByMe
+      createdAt
     }
   }
 `;

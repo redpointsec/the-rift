@@ -1,11 +1,14 @@
+import { useApolloClient } from "@apollo/client";
 import { Link, useNavigate } from "react-router-dom";
 import SearchBar from "./SearchBar";
 
 export default function Navbar({ username }: { username: string }) {
   const navigate = useNavigate();
+  const apolloClient = useApolloClient();
 
-  function logout() {
+  async function logout() {
     localStorage.removeItem("auth_token");
+    await apolloClient.clearStore();
     navigate("/login");
   }
 

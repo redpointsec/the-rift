@@ -1,11 +1,15 @@
 use mongodb::{Collection, Database};
 
-use crate::models::{friend::FriendDoc, post::PostDoc, user::UserDoc};
+use crate::models::{
+    comment::CommentDoc, friend::FriendDoc, like::LikeDoc, post::PostDoc, user::UserDoc,
+};
 
 pub struct Db {
     pub users: Collection<UserDoc>,
     pub posts: Collection<PostDoc>,
     pub friends: Collection<FriendDoc>,
+    pub comments: Collection<CommentDoc>,
+    pub likes: Collection<LikeDoc>,
 }
 
 pub async fn connect() -> Result<Db, mongodb::error::Error> {
@@ -19,5 +23,7 @@ pub async fn connect() -> Result<Db, mongodb::error::Error> {
         users: db.collection("users"),
         posts: db.collection("posts"),
         friends: db.collection("friends"),
+        comments: db.collection("comments"),
+        likes: db.collection("likes"),
     })
 }

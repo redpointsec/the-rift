@@ -1,15 +1,71 @@
 use async_graphql::{Context, Error, Object, Result, ID};
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, oid::ObjectId};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     auth::Claims,
     db::Db,
-    graphql::types::{format_dt, user_doc_to_gql, Post, User},
+    graphql::types::{format_dt, user_doc_to_gql, Comment, Post, User},
+    models::{comment::CommentDoc, like::LikeDoc, post::PostDoc, user::UserDoc},
 };
 
 pub struct QueryRoot;
+
+// ── Shared enrichment helper ──────────────────────────────────────────────────
+
+async fn enrich_posts(
+    db: &Db,
+    // (post, author_id_str, author_username, author_picture)
+    pairs: Vec<(PostDoc, String, String, Option<String>)>,
+    viewer_oid: Option<ObjectId>,
+) -> Result<Vec<Post>> {
+    if pairs.is_empty() {
+        return Ok(vec![]);
+    }
+    let post_ids: Vec<ObjectId> = pairs.iter().filter_map(|(p, _, _, _)| p.id).collect();
+
+    let likes: Vec<LikeDoc> = db
+        .likes
+        .find(doc! { "target_id": { "$in": &post_ids }, "target_type": "post" })
+        .await?
+        .try_collect()
+        .await?;
+
+    let all_comments: Vec<CommentDoc> = db
+        .comments
+        .find(doc! { "post_id": { "$in": &post_ids } })
+        .await?
+        .try_collect()
+        .await?;
+
+    Ok(pairs
+        .into_iter()
+        .filter_map(|(p, author_id, author_username, author_picture)| {
+            let oid = p.id?;
+            let like_count = likes.iter().filter(|l| l.target_id == oid).count() as i64;
+            let liked_by_me = viewer_oid
+                .map(|vo| likes.iter().any(|l| l.target_id == oid && l.user_id == vo))
+                .unwrap_or(false);
+            let comment_count =
+                all_comments.iter().filter(|c| c.post_id == oid).count() as i64;
+            Some(Post {
+                id: oid.to_hex(),
+                author_id,
+                author_username,
+                author_picture,
+                content: p.content,
+                image_url: p.image_url,
+                created_at: format_dt(p.created_at),
+                like_count,
+                liked_by_me,
+                comment_count,
+            })
+        })
+        .collect())
+}
+
+// ── Queries ──────────────────────────────────────────────────────────────────
 
 #[Object]
 impl QueryRoot {
@@ -56,10 +112,13 @@ impl QueryRoot {
             .limit(8)
             .await?;
         let users: Vec<_> = cursor.try_collect().await?;
-        Ok(users.into_iter().map(|u| {
-            let id = u.id.unwrap().to_hex();
-            user_doc_to_gql(u, id)
-        }).collect())
+        Ok(users
+            .into_iter()
+            .map(|u| {
+                let id = u.id.unwrap().to_hex();
+                user_doc_to_gql(u, id)
+            })
+            .collect())
     }
 
     async fn get_friends(&self, ctx: &Context<'_>, user_id: ID) -> Result<Vec<User>> {
@@ -79,17 +138,20 @@ impl QueryRoot {
             return Ok(vec![]);
         }
 
-        let users: Vec<_> = db
+        let users: Vec<UserDoc> = db
             .users
             .find(doc! { "_id": { "$in": &ids } })
             .await?
             .try_collect()
             .await?;
 
-        Ok(users.into_iter().map(|u| {
-            let id = u.id.unwrap().to_hex();
-            user_doc_to_gql(u, id)
-        }).collect())
+        Ok(users
+            .into_iter()
+            .map(|u| {
+                let id = u.id.unwrap().to_hex();
+                user_doc_to_gql(u, id)
+            })
+            .collect())
     }
 
     async fn get_friend_status(&self, ctx: &Context<'_>, user_id: ID) -> Result<String> {
@@ -104,11 +166,100 @@ impl QueryRoot {
             ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
         let their_id =
             ObjectId::parse_str(user_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
-        let hit = db
+
+        if db
             .friends
             .find_one(doc! { "from_user_id": &my_id, "to_user_id": &their_id, "status": "accepted" })
+            .await?
+            .is_some()
+        {
+            return Ok("friends".to_string());
+        }
+        if db
+            .friends
+            .find_one(doc! { "from_user_id": &my_id, "to_user_id": &their_id, "status": "pending" })
+            .await?
+            .is_some()
+        {
+            return Ok("pending_sent".to_string());
+        }
+        if db
+            .friends
+            .find_one(doc! { "from_user_id": &their_id, "to_user_id": &my_id, "status": "pending" })
+            .await?
+            .is_some()
+        {
+            return Ok("pending_received".to_string());
+        }
+        Ok("none".to_string())
+    }
+
+    // Home feed: own posts + friends' posts, newest first
+    async fn get_feed(&self, ctx: &Context<'_>) -> Result<Vec<Post>> {
+        let claims = ctx
+            .data::<Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let viewer_oid =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+
+        let friend_docs: Vec<_> = db
+            .friends
+            .find(doc! { "from_user_id": &viewer_oid, "status": "accepted" })
+            .await?
+            .try_collect()
             .await?;
-        Ok(if hit.is_some() { "friends".to_string() } else { "none".to_string() })
+
+        let mut author_ids: Vec<ObjectId> =
+            friend_docs.iter().map(|f| f.to_user_id).collect();
+        author_ids.push(viewer_oid);
+
+        let posts: Vec<PostDoc> = db
+            .posts
+            .find(doc! { "author_id": { "$in": &author_ids } })
+            .sort(doc! { "created_at": -1 })
+            .limit(100)
+            .await?
+            .try_collect()
+            .await?;
+
+        if posts.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let unique_author_ids: Vec<ObjectId> = {
+            let mut ids: Vec<ObjectId> = posts.iter().map(|p| p.author_id).collect();
+            ids.sort_unstable_by_key(|id| id.bytes());
+            ids.dedup();
+            ids
+        };
+
+        let author_docs: Vec<UserDoc> = db
+            .users
+            .find(doc! { "_id": { "$in": &unique_author_ids } })
+            .await?
+            .try_collect()
+            .await?;
+
+        let author_map: HashMap<ObjectId, UserDoc> = author_docs
+            .into_iter()
+            .filter_map(|u| u.id.map(|id| (id, u)))
+            .collect();
+
+        let pairs: Vec<_> = posts
+            .into_iter()
+            .filter_map(|p| {
+                let author = author_map.get(&p.author_id)?;
+                Some((
+                    p,
+                    author.id.unwrap().to_hex(),
+                    author.username.clone(),
+                    author.profile_picture.clone(),
+                ))
+            })
+            .collect();
+
+        enrich_posts(db, pairs, Some(viewer_oid)).await
     }
 
     // Privacy-aware: checks friendship before returning posts for private profiles.
@@ -116,6 +267,10 @@ impl QueryRoot {
         let db = ctx.data::<Arc<Db>>()?;
         let user_oid =
             ObjectId::parse_str(user_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
+        let viewer_oid = ctx
+            .data::<Claims>()
+            .ok()
+            .and_then(|c| ObjectId::parse_str(&c.sub).ok());
 
         let author = db
             .users
@@ -124,25 +279,23 @@ impl QueryRoot {
             .ok_or_else(|| Error::new("User not found"))?;
 
         if author.is_private {
-            let claims = ctx.data::<Claims>().ok();
-            let is_self = claims.as_ref().map(|c| c.sub == user_id.as_str()).unwrap_or(false);
+            let is_self = viewer_oid.map(|vo| vo == user_oid).unwrap_or(false);
             if !is_self {
-                let authorized = if let Some(c) = &claims {
-                    let my_oid = ObjectId::parse_str(&c.sub).ok();
-                    if let Some(my_oid) = my_oid {
-                        db.friends
-                            .find_one(doc! { "from_user_id": &my_oid, "to_user_id": &user_oid, "status": "accepted" })
-                            .await?
-                            .is_some()
-                    } else { false }
-                } else { false };
+                let authorized = match viewer_oid {
+                    Some(vo) => db
+                        .friends
+                        .find_one(doc! { "from_user_id": &vo, "to_user_id": &user_oid, "status": "accepted" })
+                        .await?
+                        .is_some(),
+                    None => false,
+                };
                 if !authorized {
                     return Ok(vec![]);
                 }
             }
         }
 
-        let posts: Vec<_> = db
+        let posts: Vec<PostDoc> = db
             .posts
             .find(doc! { "author_id": &user_oid })
             .sort(doc! { "created_at": -1 })
@@ -150,23 +303,102 @@ impl QueryRoot {
             .try_collect()
             .await?;
 
-        let author_id = author.id.unwrap().to_hex();
-        Ok(posts.into_iter().map(|p| Post {
-            id: p.id.unwrap().to_hex(),
-            author_id: author_id.clone(),
-            author_username: author.username.clone(),
-            author_picture: author.profile_picture.clone(),
-            content: p.content,
-            image_url: p.image_url,
-            created_at: format_dt(p.created_at),
-        }).collect())
+        let author_id_str = author.id.unwrap().to_hex();
+        let pairs: Vec<_> = posts
+            .into_iter()
+            .map(|p| {
+                (
+                    p,
+                    author_id_str.clone(),
+                    author.username.clone(),
+                    author.profile_picture.clone(),
+                )
+            })
+            .collect();
+
+        enrich_posts(db, pairs, viewer_oid).await
+    }
+
+    async fn get_comments(&self, ctx: &Context<'_>, post_id: ID) -> Result<Vec<Comment>> {
+        let db = ctx.data::<Arc<Db>>()?;
+        let viewer_oid = ctx
+            .data::<Claims>()
+            .ok()
+            .and_then(|c| ObjectId::parse_str(&c.sub).ok());
+        let post_oid =
+            ObjectId::parse_str(post_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
+
+        let comment_docs: Vec<CommentDoc> = db
+            .comments
+            .find(doc! { "post_id": &post_oid })
+            .sort(doc! { "created_at": 1 })
+            .await?
+            .try_collect()
+            .await?;
+
+        if comment_docs.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let author_ids: Vec<ObjectId> = {
+            let mut ids: Vec<ObjectId> = comment_docs.iter().map(|c| c.author_id).collect();
+            ids.sort_unstable_by_key(|id| id.bytes());
+            ids.dedup();
+            ids
+        };
+        let comment_ids: Vec<ObjectId> =
+            comment_docs.iter().filter_map(|c| c.id).collect();
+
+        let authors: Vec<UserDoc> = db
+            .users
+            .find(doc! { "_id": { "$in": &author_ids } })
+            .await?
+            .try_collect()
+            .await?;
+        let author_map: HashMap<ObjectId, UserDoc> = authors
+            .into_iter()
+            .filter_map(|u| u.id.map(|id| (id, u)))
+            .collect();
+
+        let likes: Vec<LikeDoc> = db
+            .likes
+            .find(doc! { "target_id": { "$in": &comment_ids }, "target_type": "comment" })
+            .await?
+            .try_collect()
+            .await?;
+
+        Ok(comment_docs
+            .into_iter()
+            .filter_map(|c| {
+                let cid = c.id?;
+                let author = author_map.get(&c.author_id)?;
+                let like_count =
+                    likes.iter().filter(|l| l.target_id == cid).count() as i64;
+                let liked_by_me = viewer_oid
+                    .map(|vo| likes.iter().any(|l| l.target_id == cid && l.user_id == vo))
+                    .unwrap_or(false);
+                Some(Comment {
+                    id: cid.to_hex(),
+                    post_id: c.post_id.to_hex(),
+                    author_id: c.author_id.to_hex(),
+                    author_username: author.username.clone(),
+                    author_picture: author.profile_picture.clone(),
+                    content: c.content,
+                    like_count,
+                    liked_by_me,
+                    created_at: format_dt(c.created_at),
+                })
+            })
+            .collect())
     }
 
     // VULN V-006: IDOR — no privacy or friendship check.
-    // getUserPosts enforces access control; this direct lookup does not.
-    // Enumerate MongoDB ObjectIds to read private users' posts.
     async fn get_post(&self, ctx: &Context<'_>, id: ID) -> Result<Option<Post>> {
         let db = ctx.data::<Arc<Db>>()?;
+        let viewer_oid = ctx
+            .data::<Claims>()
+            .ok()
+            .and_then(|c| ObjectId::parse_str(&c.sub).ok());
         let post_oid =
             ObjectId::parse_str(id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
 
@@ -174,15 +406,43 @@ impl QueryRoot {
             return Ok(None);
         };
 
-        let author = db.users.find_one(doc! { "_id": &post.author_id }).await?;
+        let author = db
+            .users
+            .find_one(doc! { "_id": &post.author_id })
+            .await?;
+
+        let likes: Vec<LikeDoc> = db
+            .likes
+            .find(doc! { "target_id": &post_oid, "target_type": "post" })
+            .await?
+            .try_collect()
+            .await?;
+        let like_count = likes.len() as i64;
+        let liked_by_me = viewer_oid
+            .map(|vo| likes.iter().any(|l| l.user_id == vo))
+            .unwrap_or(false);
+        let comment_count = db
+            .comments
+            .find(doc! { "post_id": &post_oid })
+            .await?
+            .try_collect::<Vec<CommentDoc>>()
+            .await?
+            .len() as i64;
+
         Ok(Some(Post {
             id: post.id.unwrap().to_hex(),
             author_id: post.author_id.to_hex(),
-            author_username: author.as_ref().map(|u| u.username.clone()).unwrap_or_default(),
+            author_username: author
+                .as_ref()
+                .map(|u| u.username.clone())
+                .unwrap_or_default(),
             author_picture: author.as_ref().and_then(|u| u.profile_picture.clone()),
             content: post.content,
             image_url: post.image_url,
             created_at: format_dt(post.created_at),
+            like_count,
+            liked_by_me,
+            comment_count,
         }))
     }
 }
