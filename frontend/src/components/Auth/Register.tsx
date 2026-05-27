@@ -27,12 +27,12 @@ export default function Register() {
   return (
     <div className="auth-page">
       <div className="auth-card register-card">
-        <h1 className="brand">SocialBook</h1>
-        <p className="tagline">Connect with friends and the world around you.</p>
+        <h1 className="brand">The Rift</h1>
+        <p className="section-title">Create Your Summoner Profile</p>
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <input
-            placeholder="Username"
+            placeholder="Summoner name"
             value={fields.username}
             onChange={(e) => setFields({ ...fields, username: e.target.value })}
             required
@@ -48,7 +48,7 @@ export default function Register() {
           />
           <input
             type="password"
-            placeholder="New password"
+            placeholder="Choose a password"
             value={fields.password}
             onChange={(e) => setFields({ ...fields, password: e.target.value })}
             required
@@ -56,7 +56,7 @@ export default function Register() {
           />
           {error && <p className="form-error">{error}</p>}
           <button type="submit" className="btn-primary" disabled={loading}>
-            {loading ? "Creating account…" : "Sign Up"}
+            {loading ? "Entering the Rift…" : "Join The Rift"}
           </button>
           <p className="auth-switch">
             Already have an account? <Link to="/login">Log in</Link>

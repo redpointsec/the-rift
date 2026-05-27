@@ -27,10 +27,12 @@ export default function Login() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <h1 className="brand">SocialBook</h1>
+        <h1 className="brand">The Rift</h1>
+        <p className="tagline">Where Champions Connect</p>
+
         <form className="auth-form" onSubmit={handleSubmit}>
           <input
-            placeholder="Username"
+            placeholder="Summoner name"
             value={fields.username}
             onChange={(e) => setFields({ ...fields, username: e.target.value })}
             required
@@ -46,11 +48,11 @@ export default function Login() {
           />
           {error && <p className="form-error">{error}</p>}
           <button type="submit" className="btn-primary" disabled={loading}>
-            {loading ? "Logging in…" : "Log In"}
+            {loading ? "Entering the Rift…" : "Log In"}
           </button>
-          <hr />
+          <div className="divider">or</div>
           <Link to="/register" className="btn-secondary">
-            Create new account
+            Create Summoner Account
           </Link>
         </form>
       </div>
