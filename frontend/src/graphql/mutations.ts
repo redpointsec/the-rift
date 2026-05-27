@@ -25,3 +25,15 @@ export const LOGIN = gql`
     }
   }
 `;
+
+export const ADD_FRIEND = gql`
+  mutation AddFriend($userId: ID!) {
+    addFriend(userId: $userId)
+  }
+`;
+
+export const REMOVE_FRIEND = gql`
+  mutation RemoveFriend($userId: ID!) {
+    removeFriend(userId: $userId)
+  }
+`;

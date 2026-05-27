@@ -3,31 +3,40 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import Navbar from "./components/Layout/Navbar";
 import Login from "./components/Auth/Login";
 import Register from "./components/Auth/Register";
+import ProfilePage from "./components/Profile/ProfilePage";
 import { ME } from "./graphql/queries";
 
-function Feed({ username }: { username: string }) {
+function Feed() {
   return (
-    <>
-      <Navbar username={username} />
-      <main className="feed-page">
-        <div className="feed-placeholder">
-          <p>Your feed will appear here once you add friends.</p>
-        </div>
-      </main>
-    </>
+    <main className="feed-page">
+      <div className="feed-placeholder">
+        <p>Your feed will appear here. Search for champions above and add them as friends.</p>
+      </div>
+    </main>
   );
 }
 
-function ProtectedRoutes() {
+function ProtectedApp() {
   const { data, loading } = useQuery(ME, {
     skip: !localStorage.getItem("auth_token"),
   });
 
   if (!localStorage.getItem("auth_token")) return <Navigate to="/login" replace />;
-  if (loading) return <div className="loading">Loading…</div>;
+  if (loading) return <div className="loading">Summoning…</div>;
   if (!data?.me) return <Navigate to="/login" replace />;
 
-  return <Feed username={data.me.username} />;
+  const username = data.me.username;
+
+  return (
+    <>
+      <Navbar username={username} />
+      <Routes>
+        <Route path="/" element={<Feed />} />
+        <Route path="/profile/:username" element={<ProfilePage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
+  );
 }
 
 export default function App() {
@@ -35,7 +44,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
-      <Route path="/*" element={<ProtectedRoutes />} />
+      <Route path="/*" element={<ProtectedApp />} />
     </Routes>
   );
 }

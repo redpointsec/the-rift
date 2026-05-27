@@ -1,12 +1,12 @@
-use async_graphql::{Context, Error, InputObject, Object, Result};
-use mongodb::bson::{doc, DateTime};
+use async_graphql::{Context, Error, InputObject, Object, Result, ID};
+use mongodb::bson::{doc, DateTime, oid::ObjectId};
 use std::sync::Arc;
 
 use crate::{
     auth,
     db::Db,
     graphql::types::{user_doc_to_gql, AuthPayload},
-    models::user::UserDoc,
+    models::{friend::FriendDoc, user::UserDoc},
 };
 
 #[derive(InputObject)]
@@ -55,13 +55,8 @@ impl MutationRoot {
         };
 
         let result = db.users.insert_one(&user_doc).await?;
-        let user_id = result
-            .inserted_id
-            .as_object_id()
-            .unwrap()
-            .to_hex();
+        let user_id = result.inserted_id.as_object_id().unwrap().to_hex();
 
-        // VULN V-001/V-002: is_admin ends up signed into a JWT with a weak secret
         let token = auth::create_token(&user_id, &input.username, false);
         let user = user_doc_to_gql(user_doc, user_id);
 
@@ -89,5 +84,75 @@ impl MutationRoot {
         let user = user_doc_to_gql(user_doc, user_id);
 
         Ok(AuthPayload { token, user })
+    }
+
+    async fn add_friend(&self, ctx: &Context<'_>, user_id: ID) -> Result<bool> {
+        let claims = ctx
+            .data::<crate::auth::Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+
+        let my_id =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+        let their_id =
+            ObjectId::parse_str(user_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
+
+        if my_id == their_id {
+            return Err(Error::new("Cannot add yourself as a friend"));
+        }
+
+        let existing = db
+            .friends
+            .find_one(doc! { "from_user_id": &my_id, "to_user_id": &their_id })
+            .await?;
+
+        if existing.is_some() {
+            return Ok(true);
+        }
+
+        let now = DateTime::now();
+        db.friends
+            .insert_many(vec![
+                FriendDoc {
+                    id: None,
+                    from_user_id: my_id,
+                    to_user_id: their_id,
+                    status: "accepted".to_string(),
+                    created_at: now,
+                },
+                FriendDoc {
+                    id: None,
+                    from_user_id: their_id,
+                    to_user_id: my_id,
+                    status: "accepted".to_string(),
+                    created_at: now,
+                },
+            ])
+            .await?;
+
+        Ok(true)
+    }
+
+    async fn remove_friend(&self, ctx: &Context<'_>, user_id: ID) -> Result<bool> {
+        let claims = ctx
+            .data::<crate::auth::Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+
+        let my_id =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+        let their_id =
+            ObjectId::parse_str(user_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
+
+        db.friends
+            .delete_many(doc! {
+                "$or": [
+                    { "from_user_id": &my_id, "to_user_id": &their_id },
+                    { "from_user_id": &their_id, "to_user_id": &my_id },
+                ]
+            })
+            .await?;
+
+        Ok(true)
     }
 }
