@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
 import { Link, useParams } from "react-router-dom";
 import { ADD_FRIEND, REMOVE_FRIEND, UPDATE_BIO } from "../../graphql/mutations";
-import { GET_FRIEND_STATUS, GET_FRIENDS, GET_USER, GET_USER_POSTS } from "../../graphql/queries";
+import { GET_FRIEND_STATUS, GET_FRIENDS, GET_USER, GET_USER_POSTS, ME } from "../../graphql/queries";
 import PostCard, { PostData } from "../Post/PostCard";
 import CreatePost from "../Post/CreatePost";
 
@@ -111,6 +111,12 @@ function Locked({ label }: { label: string }) {
 export default function ProfilePage() {
   const { username } = useParams<{ username: string }>();
 
+  // ME is already cached by ProtectedApp — this hits the cache instantly.
+  // Comparing usernames here avoids waiting on getFriendStatus to determine
+  // whether this is our own profile (eliminates the flash of wrong state).
+  const { data: meData } = useQuery(ME);
+  const isSelf = !!meData?.me && meData.me.username === username;
+
   const { data: userData, loading: userLoading, refetch: refetchUser } = useQuery(GET_USER, {
     variables: { username },
     skip: !username,
@@ -120,7 +126,7 @@ export default function ProfilePage() {
 
   const { data: statusData, refetch: refetchStatus } = useQuery(GET_FRIEND_STATUS, {
     variables: { userId: user?.id },
-    skip: !user?.id,
+    skip: !user?.id || isSelf,  // skip for own profile — we already know
   });
 
   const { data: friendsData, refetch: refetchFriends } = useQuery(GET_FRIENDS, {
@@ -133,7 +139,8 @@ export default function ProfilePage() {
     skip: !user?.id,
   });
 
-  const friendStatus = statusData?.getFriendStatus as string | undefined;
+  // For own profile friendStatus is "self"; for others, use the query result.
+  const friendStatus = isSelf ? "self" : (statusData?.getFriendStatus as string | undefined);
   const friends = friendsData?.getFriends ?? [];
   const posts: PostData[] = (postsData?.getUserPosts ?? []).map((p: any) => ({
     id: p.id,
@@ -143,10 +150,9 @@ export default function ProfilePage() {
     createdAt: p.createdAt,
   }));
 
-  const isSelf = friendStatus === "self";
   const isFriend = friendStatus === "friends";
-  const isStranger = friendStatus === "none";
-  const statusKnown = friendStatus !== undefined;
+  const isStranger = !isSelf && friendStatus === "none";
+  const statusKnown = isSelf || friendStatus !== undefined;
 
   if (userLoading) return <div className="loading">Summoning…</div>;
   if (!user) return (
