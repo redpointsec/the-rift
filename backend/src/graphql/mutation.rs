@@ -1,6 +1,5 @@
 use async_graphql::{Context, Error, InputObject, Object, Result};
-use chrono::Utc;
-use mongodb::bson::doc;
+use mongodb::bson::{doc, DateTime};
 use std::sync::Arc;
 
 use crate::{
@@ -52,7 +51,7 @@ impl MutationRoot {
             bio: None,
             is_private: true,
             is_admin: false,
-            created_at: Utc::now(),
+            created_at: DateTime::now(),
         };
 
         let result = db.users.insert_one(&user_doc).await?;

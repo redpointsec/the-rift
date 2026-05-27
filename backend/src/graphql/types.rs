@@ -1,4 +1,5 @@
 use async_graphql::SimpleObject;
+use chrono::{TimeZone, Utc};
 
 use crate::models::user::UserDoc;
 
@@ -32,6 +33,10 @@ pub fn user_doc_to_gql(doc: UserDoc, id: String) -> User {
         bio: doc.bio,
         is_private: doc.is_private,
         is_admin: doc.is_admin,
-        created_at: doc.created_at.to_rfc3339(),
+        created_at: Utc
+            .timestamp_millis_opt(doc.created_at.timestamp_millis())
+            .single()
+            .unwrap_or_default()
+            .to_rfc3339(),
     }
 }

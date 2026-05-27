@@ -1,5 +1,4 @@
-use chrono::{DateTime, Utc};
-use mongodb::bson::oid::ObjectId;
+use mongodb::bson::{oid::ObjectId, DateTime};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -9,5 +8,5 @@ pub struct PostDoc {
     pub author_id: ObjectId,
     pub content: String,
     pub image_url: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: DateTime,
 }

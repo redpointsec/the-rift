@@ -1,5 +1,4 @@
-use chrono::{DateTime, Utc};
-use mongodb::bson::oid::ObjectId;
+use mongodb::bson::{oid::ObjectId, DateTime};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -13,5 +12,5 @@ pub struct UserDoc {
     pub bio: Option<String>,
     pub is_private: bool,
     pub is_admin: bool,
-    pub created_at: DateTime<Utc>,
+    pub created_at: DateTime,
 }
