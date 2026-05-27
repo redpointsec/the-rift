@@ -1,21 +1,41 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@apollo/client";
+import { Navigate, Route, Routes } from "react-router-dom";
+import Navbar from "./components/Layout/Navbar";
+import Login from "./components/Auth/Login";
+import Register from "./components/Auth/Register";
+import { ME } from "./graphql/queries";
 
-function App() {
-  const [status, setStatus] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then((data) => setStatus(data.status))
-      .catch(() => setStatus("unreachable"));
-  }, []);
-
+function Feed({ username }: { username: string }) {
   return (
-    <main>
-      <h1>React + Rust</h1>
-      <p>API status: {status ?? "loading…"}</p>
-    </main>
+    <>
+      <Navbar username={username} />
+      <main className="feed-page">
+        <div className="feed-placeholder">
+          <p>Your feed will appear here once you add friends.</p>
+        </div>
+      </main>
+    </>
   );
 }
 
-export default App;
+function ProtectedRoutes() {
+  const { data, loading } = useQuery(ME, {
+    skip: !localStorage.getItem("auth_token"),
+  });
+
+  if (!localStorage.getItem("auth_token")) return <Navigate to="/login" replace />;
+  if (loading) return <div className="loading">Loading…</div>;
+  if (!data?.me) return <Navigate to="/login" replace />;
+
+  return <Feed username={data.me.username} />;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/*" element={<ProtectedRoutes />} />
+    </Routes>
+  );
+}
