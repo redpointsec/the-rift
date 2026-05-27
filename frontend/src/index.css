@@ -458,11 +458,36 @@ body {
   font-size: 11px;
 }
 
+.notif-content-link {
+  color: var(--text);
+  text-decoration: none;
+}
+.notif-content-link:hover { color: var(--gold-light); }
+
 .notif-fr-actions {
   display: flex;
   gap: 6px;
   margin-top: 7px;
 }
+
+/* ── Single post page ─────────────────────────── */
+.post-page-view {
+  margin: 32px auto;
+  max-width: 640px;
+  padding: 0 16px;
+}
+
+.btn-back {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  margin-bottom: 16px;
+  padding: 0;
+  transition: color 0.15s;
+}
+.btn-back:hover { color: var(--gold); }
 
 /* ── Feed ──────────────────────────────────────── */
 .feed-page {

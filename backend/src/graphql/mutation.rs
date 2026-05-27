@@ -548,12 +548,13 @@ impl MutationRoot {
             .await?;
 
         if comment.author_id != user_oid {
+            // Store post_id so the notification can link directly to the post
             create_notification(
                 &db,
                 comment.author_id,
                 user_oid,
                 "comment_like",
-                Some(comment_oid),
+                Some(comment.post_id),
             )
             .await?;
         }

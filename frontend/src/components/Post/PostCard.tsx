@@ -117,9 +117,11 @@ function CommentItem({
 export default function PostCard({
   post,
   onDelete,
+  defaultShowComments = false,
 }: {
   post: PostData;
   onDelete?: () => void;
+  defaultShowComments?: boolean;
 }) {
   const { data: meData } = useQuery(ME);
   const myId = meData?.me?.id;
@@ -127,7 +129,7 @@ export default function PostCard({
   const [liked, setLiked] = useState(post.likedByMe ?? false);
   const [likeCount, setLikeCount] = useState(post.likeCount ?? 0);
   const [commentCount, setCommentCount] = useState(post.commentCount ?? 0);
-  const [showComments, setShowComments] = useState(false);
+  const [showComments, setShowComments] = useState(defaultShowComments);
   const [newComment, setNewComment] = useState("");
   const [localComments, setLocalComments] = useState<CommentData[]>([]);
   const [confirmingDelete, setConfirmingDelete] = useState(false);

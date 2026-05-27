@@ -85,6 +85,23 @@ export const GET_FEED = gql`
   }
 `;
 
+export const GET_POST = gql`
+  query GetPost($id: ID!) {
+    getPost(id: $id) {
+      id
+      authorId
+      authorUsername
+      authorPicture
+      content
+      imageUrl
+      createdAt
+      likeCount
+      likedByMe
+      commentCount
+    }
+  }
+`;
+
 export const GET_UNREAD_NOTIFICATION_COUNT = gql`
   query GetUnreadNotificationCount {
     getUnreadNotificationCount

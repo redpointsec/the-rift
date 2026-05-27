@@ -58,6 +58,11 @@ function NotificationItem({
     onCompleted: onAction,
   });
 
+  const isPostRelated = notif.notificationType !== "friend_request";
+  const contentLink = isPostRelated && notif.targetId
+    ? `/post/${notif.targetId}`
+    : `/profile/${notif.actorUsername}`;
+
   return (
     <div className={`notif-item${notif.read ? "" : " notif-unread"}`}>
       <Link to={`/profile/${notif.actorUsername}`} className="notif-avatar-link">
@@ -73,7 +78,10 @@ function NotificationItem({
           <Link to={`/profile/${notif.actorUsername}`} className="notif-actor">
             {notif.actorUsername}
           </Link>
-          {" "}{notifText(notif.notificationType)}
+          {" "}
+          <Link to={contentLink} className="notif-content-link">
+            {notifText(notif.notificationType)}
+          </Link>
         </p>
         <span className="notif-time">{relativeTime(notif.createdAt)}</span>
 
