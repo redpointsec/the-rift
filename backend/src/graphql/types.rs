@@ -1,14 +1,24 @@
 use async_graphql::SimpleObject;
 use chrono::{TimeZone, Utc};
+use mongodb::bson::DateTime as BsonDateTime;
 
 use crate::models::user::UserDoc;
+
+pub fn format_dt(dt: BsonDateTime) -> String {
+    Utc.timestamp_millis_opt(dt.timestamp_millis())
+        .single()
+        .unwrap_or_default()
+        .to_rfc3339()
+}
+
+// ── User ────────────────────────────────────────────────────────────────────
 
 #[derive(SimpleObject, Clone)]
 pub struct User {
     pub id: String,
     pub username: String,
     pub email: String,
-    // VULN V-004: Hash exposed in schema — any caller can harvest and crack offline
+    // VULN V-004: password hash exposed in schema
     pub password_hash: String,
     pub profile_picture: Option<String>,
     pub bio: Option<String>,
@@ -33,10 +43,19 @@ pub fn user_doc_to_gql(doc: UserDoc, id: String) -> User {
         bio: doc.bio,
         is_private: doc.is_private,
         is_admin: doc.is_admin,
-        created_at: Utc
-            .timestamp_millis_opt(doc.created_at.timestamp_millis())
-            .single()
-            .unwrap_or_default()
-            .to_rfc3339(),
+        created_at: format_dt(doc.created_at),
     }
+}
+
+// ── Post ────────────────────────────────────────────────────────────────────
+
+#[derive(SimpleObject, Clone)]
+pub struct Post {
+    pub id: String,
+    pub author_id: String,
+    pub author_username: String,
+    pub author_picture: Option<String>,
+    pub content: String,
+    pub image_url: Option<String>,
+    pub created_at: String,
 }
