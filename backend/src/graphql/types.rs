@@ -77,3 +77,17 @@ pub struct Comment {
     pub liked_by_me: bool,
     pub created_at: String,
 }
+
+// ── Notification ─────────────────────────────────────────────────────────────
+
+#[derive(SimpleObject, Clone)]
+pub struct Notification {
+    pub id: String,
+    pub notification_type: String,
+    pub actor_id: String,
+    pub actor_username: String,
+    pub actor_picture: Option<String>,
+    pub target_id: Option<String>,
+    pub read: bool,
+    pub created_at: String,
+}

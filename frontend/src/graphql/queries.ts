@@ -85,6 +85,27 @@ export const GET_FEED = gql`
   }
 `;
 
+export const GET_UNREAD_NOTIFICATION_COUNT = gql`
+  query GetUnreadNotificationCount {
+    getUnreadNotificationCount
+  }
+`;
+
+export const GET_NOTIFICATIONS = gql`
+  query GetNotifications {
+    getNotifications {
+      id
+      notificationType
+      actorId
+      actorUsername
+      actorPicture
+      targetId
+      read
+      createdAt
+    }
+  }
+`;
+
 export const GET_COMMENTS = gql`
   query GetComments($postId: ID!) {
     getComments(postId: $postId) {

@@ -6,8 +6,8 @@ use std::{collections::HashMap, sync::Arc};
 use crate::{
     auth::Claims,
     db::Db,
-    graphql::types::{format_dt, user_doc_to_gql, Comment, Post, User},
-    models::{comment::CommentDoc, like::LikeDoc, post::PostDoc, user::UserDoc},
+    graphql::types::{format_dt, user_doc_to_gql, Comment, Notification, Post, User},
+    models::{comment::CommentDoc, like::LikeDoc, notification::NotificationDoc, post::PostDoc, user::UserDoc},
 };
 
 pub struct QueryRoot;
@@ -390,6 +390,79 @@ impl QueryRoot {
                 })
             })
             .collect())
+    }
+
+    async fn get_notifications(&self, ctx: &Context<'_>) -> Result<Vec<Notification>> {
+        let claims = ctx
+            .data::<Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let recipient_oid =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+
+        let notifs: Vec<NotificationDoc> = db
+            .notifications
+            .find(doc! { "recipient_id": &recipient_oid })
+            .sort(doc! { "created_at": -1 })
+            .limit(30)
+            .await?
+            .try_collect()
+            .await?;
+
+        if notifs.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let actor_ids: Vec<ObjectId> = {
+            let mut ids: Vec<ObjectId> = notifs.iter().map(|n| n.actor_id).collect();
+            ids.sort_unstable_by_key(|id| id.bytes());
+            ids.dedup();
+            ids
+        };
+
+        let actors: Vec<UserDoc> = db
+            .users
+            .find(doc! { "_id": { "$in": &actor_ids } })
+            .await?
+            .try_collect()
+            .await?;
+        let actor_map: HashMap<ObjectId, UserDoc> = actors
+            .into_iter()
+            .filter_map(|u| u.id.map(|id| (id, u)))
+            .collect();
+
+        Ok(notifs
+            .into_iter()
+            .filter_map(|n| {
+                let actor = actor_map.get(&n.actor_id)?;
+                Some(Notification {
+                    id: n.id?.to_hex(),
+                    notification_type: n.notification_type,
+                    actor_id: n.actor_id.to_hex(),
+                    actor_username: actor.username.clone(),
+                    actor_picture: actor.profile_picture.clone(),
+                    target_id: n.target_id.map(|id| id.to_hex()),
+                    read: n.read,
+                    created_at: format_dt(n.created_at),
+                })
+            })
+            .collect())
+    }
+
+    async fn get_unread_notification_count(&self, ctx: &Context<'_>) -> Result<i64> {
+        let claims = ctx
+            .data::<Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let recipient_oid =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+
+        let count = db
+            .notifications
+            .count_documents(doc! { "recipient_id": &recipient_oid, "read": false })
+            .await? as i64;
+
+        Ok(count)
     }
 
     // VULN V-006: IDOR — no privacy or friendship check.

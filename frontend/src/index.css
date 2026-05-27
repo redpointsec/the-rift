@@ -339,6 +339,131 @@ body {
   border-color: var(--gold);
 }
 
+/* ── Notification bell ────────────────────────── */
+.notif-bell-wrap {
+  position: relative;
+}
+
+.btn-bell {
+  align-items: center;
+  background: transparent;
+  border: 1px solid rgba(120, 90, 40, 0.4);
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  font-size: 14px;
+  gap: 4px;
+  padding: 5px 10px;
+  position: relative;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.btn-bell:hover,
+.btn-bell.has-unread {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.bell-icon { font-style: normal; }
+
+.notif-badge {
+  background: #e84057;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  min-width: 16px;
+  padding: 2px 4px;
+  text-align: center;
+}
+
+.notif-dropdown {
+  background: var(--surface);
+  border: 1px solid var(--border-gold);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+  max-height: 480px;
+  overflow-y: auto;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 320px;
+  z-index: 200;
+}
+
+.notif-dropdown-header {
+  border-bottom: 1px solid rgba(120, 90, 40, 0.3);
+  color: var(--gold);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  margin: 0;
+  padding: 12px 14px;
+  text-transform: uppercase;
+}
+
+.notif-empty {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 20px 14px;
+  text-align: center;
+  margin: 0;
+}
+
+.notif-list { padding: 4px 0; }
+
+.notif-item {
+  align-items: flex-start;
+  display: flex;
+  gap: 10px;
+  padding: 10px 14px;
+  transition: background 0.1s;
+}
+
+.notif-item:hover { background: rgba(200, 155, 60, 0.04); }
+
+.notif-unread { background: rgba(200, 155, 60, 0.07); }
+.notif-unread:hover { background: rgba(200, 155, 60, 0.11); }
+
+.notif-avatar-link { flex-shrink: 0; }
+
+.notif-avatar {
+  border-radius: 50%;
+  height: 34px;
+  object-fit: cover;
+  width: 34px;
+}
+
+.notif-body { flex: 1; min-width: 0; }
+
+.notif-text {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 0 0 3px;
+}
+
+.notif-actor {
+  color: var(--gold);
+  font-weight: 600;
+  text-decoration: none;
+}
+.notif-actor:hover { color: var(--gold-light); }
+
+.notif-time {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.notif-fr-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 7px;
+}
+
 /* ── Feed ──────────────────────────────────────── */
 .feed-page {
   max-width: 680px;

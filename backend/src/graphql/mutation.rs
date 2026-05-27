@@ -8,7 +8,8 @@ use crate::{
     db::Db,
     graphql::types::{format_dt, user_doc_to_gql, AuthPayload, Comment, Post, User},
     models::{
-        comment::CommentDoc, friend::FriendDoc, like::LikeDoc, post::PostDoc, user::UserDoc,
+        comment::CommentDoc, friend::FriendDoc, like::LikeDoc, notification::NotificationDoc,
+        post::PostDoc, user::UserDoc,
     },
 };
 
@@ -23,6 +24,41 @@ pub struct RegisterInput {
 pub struct LoginInput {
     pub username: String,
     pub password: String,
+}
+
+// ── Notification helper ───────────────────────────────────────────────────────
+
+async fn create_notification(
+    db: &Db,
+    recipient_id: ObjectId,
+    actor_id: ObjectId,
+    notification_type: &str,
+    target_id: Option<ObjectId>,
+) -> Result<()> {
+    // Deduplicate: one notification per (recipient, actor, type, target)
+    let mut filter = doc! {
+        "recipient_id": &recipient_id,
+        "actor_id": &actor_id,
+        "notification_type": notification_type,
+    };
+    if let Some(tid) = &target_id {
+        filter.insert("target_id", tid);
+    }
+    if db.notifications.find_one(filter).await?.is_some() {
+        return Ok(());
+    }
+    db.notifications
+        .insert_one(NotificationDoc {
+            id: None,
+            recipient_id,
+            actor_id,
+            notification_type: notification_type.into(),
+            target_id,
+            read: false,
+            created_at: DateTime::now(),
+        })
+        .await?;
+    Ok(())
 }
 
 pub struct MutationRoot;
@@ -170,11 +206,17 @@ impl MutationRoot {
         db.likes
             .delete_many(doc! { "target_id": &post_oid, "target_type": "post" })
             .await?;
+        db.notifications
+            .delete_many(doc! { "target_id": &post_oid })
+            .await?;
         if !comment_ids.is_empty() {
             db.likes
                 .delete_many(
                     doc! { "target_id": { "$in": &comment_ids }, "target_type": "comment" },
                 )
+                .await?;
+            db.notifications
+                .delete_many(doc! { "target_id": { "$in": &comment_ids } })
                 .await?;
         }
 
@@ -194,7 +236,6 @@ impl MutationRoot {
         if my_id == their_id {
             return Err(Error::new("Cannot add yourself"));
         }
-        // Already any relationship
         if db
             .friends
             .find_one(doc! { "from_user_id": &my_id, "to_user_id": &their_id })
@@ -212,6 +253,9 @@ impl MutationRoot {
                 created_at: DateTime::now(),
             })
             .await?;
+
+        create_notification(&db, their_id, my_id, "friend_request", None).await?;
+
         Ok(true)
     }
 
@@ -247,6 +291,13 @@ impl MutationRoot {
             })
             .await?;
 
+        // Dismiss the friend_request notification
+        db.notifications
+            .delete_one(
+                doc! { "recipient_id": &my_id, "actor_id": &their_id, "notification_type": "friend_request" },
+            )
+            .await?;
+
         Ok(true)
     }
 
@@ -265,6 +316,14 @@ impl MutationRoot {
                 doc! { "from_user_id": &their_id, "to_user_id": &my_id, "status": "pending" },
             )
             .await?;
+
+        // Dismiss the friend_request notification
+        db.notifications
+            .delete_one(
+                doc! { "recipient_id": &my_id, "actor_id": &their_id, "notification_type": "friend_request" },
+            )
+            .await?;
+
         Ok(true)
     }
 
@@ -282,6 +341,23 @@ impl MutationRoot {
                 { "from_user_id": &my_id, "to_user_id": &their_id },
                 { "from_user_id": &their_id, "to_user_id": &my_id },
             ]})
+            .await?;
+        Ok(true)
+    }
+
+    async fn mark_notifications_read(&self, ctx: &Context<'_>) -> Result<bool> {
+        let claims = ctx
+            .data::<crate::auth::Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let recipient_oid =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+
+        db.notifications
+            .update_many(
+                doc! { "recipient_id": &recipient_oid, "read": false },
+                doc! { "$set": { "read": true } },
+            )
             .await?;
         Ok(true)
     }
@@ -306,6 +382,13 @@ impl MutationRoot {
         {
             return Ok(true);
         }
+
+        let post = db
+            .posts
+            .find_one(doc! { "_id": &post_oid })
+            .await?
+            .ok_or_else(|| Error::new("Post not found"))?;
+
         db.likes
             .insert_one(LikeDoc {
                 id: None,
@@ -315,6 +398,12 @@ impl MutationRoot {
                 created_at: DateTime::now(),
             })
             .await?;
+
+        if post.author_id != user_oid {
+            create_notification(&db, post.author_id, user_oid, "post_like", Some(post_oid))
+                .await?;
+        }
+
         Ok(true)
     }
 
@@ -351,6 +440,12 @@ impl MutationRoot {
         let post_oid =
             ObjectId::parse_str(post_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
 
+        let post = db
+            .posts
+            .find_one(doc! { "_id": &post_oid })
+            .await?
+            .ok_or_else(|| Error::new("Post not found"))?;
+
         let now = DateTime::now();
         let comment_doc = CommentDoc {
             id: None,
@@ -367,6 +462,11 @@ impl MutationRoot {
             .find_one(doc! { "_id": &author_oid })
             .await?
             .ok_or_else(|| Error::new("Not found"))?;
+
+        if post.author_id != author_oid {
+            create_notification(&db, post.author_id, author_oid, "comment", Some(post_oid))
+                .await?;
+        }
 
         Ok(Comment {
             id: comment_id,
@@ -402,9 +502,10 @@ impl MutationRoot {
 
         db.comments.delete_one(doc! { "_id": &comment_oid }).await?;
         db.likes
-            .delete_many(
-                doc! { "target_id": &comment_oid, "target_type": "comment" },
-            )
+            .delete_many(doc! { "target_id": &comment_oid, "target_type": "comment" })
+            .await?;
+        db.notifications
+            .delete_many(doc! { "target_id": &comment_oid })
             .await?;
         Ok(true)
     }
@@ -429,6 +530,13 @@ impl MutationRoot {
         {
             return Ok(true);
         }
+
+        let comment = db
+            .comments
+            .find_one(doc! { "_id": &comment_oid })
+            .await?
+            .ok_or_else(|| Error::new("Comment not found"))?;
+
         db.likes
             .insert_one(LikeDoc {
                 id: None,
@@ -438,6 +546,18 @@ impl MutationRoot {
                 created_at: DateTime::now(),
             })
             .await?;
+
+        if comment.author_id != user_oid {
+            create_notification(
+                &db,
+                comment.author_id,
+                user_oid,
+                "comment_like",
+                Some(comment_oid),
+            )
+            .await?;
+        }
+
         Ok(true)
     }
 

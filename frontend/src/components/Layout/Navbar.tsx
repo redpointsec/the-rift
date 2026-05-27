@@ -1,6 +1,7 @@
 import { useApolloClient } from "@apollo/client";
 import { Link, useNavigate } from "react-router-dom";
 import SearchBar from "./SearchBar";
+import NotificationBell from "./NotificationBell";
 
 export default function Navbar({ username }: { username: string }) {
   const navigate = useNavigate();
@@ -21,6 +22,7 @@ export default function Navbar({ username }: { username: string }) {
         <SearchBar />
       </div>
       <div className="nav-right">
+        <NotificationBell />
         <Link to={`/profile/${username}`} className="nav-username">
           {username}
         </Link>

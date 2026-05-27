@@ -118,3 +118,9 @@ export const UNLIKE_COMMENT = gql`
     unlikeComment(commentId: $commentId)
   }
 `;
+
+export const MARK_NOTIFICATIONS_READ = gql`
+  mutation MarkNotificationsRead {
+    markNotificationsRead
+  }
+`;
