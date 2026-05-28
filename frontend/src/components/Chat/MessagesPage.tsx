@@ -239,7 +239,8 @@ export default function MessagesPage() {
     const token = localStorage.getItem("auth_token");
     if (!token) return;
 
-    const ws = new WebSocket(`ws://localhost:3000/ws?token=${token}`);
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws?token=${token}`);
     wsRef.current = ws;
 
     ws.onmessage = (event) => {
