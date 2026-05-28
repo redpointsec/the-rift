@@ -6,6 +6,7 @@ import Login from "./components/Auth/Login";
 import Register from "./components/Auth/Register";
 import ProfilePage from "./components/Profile/ProfilePage";
 import PostPage from "./components/Post/PostPage";
+import MessagesPage from "./components/Chat/MessagesPage";
 import PostCard, { PostData } from "./components/Post/PostCard";
 import CreatePost from "./components/Post/CreatePost";
 import { ME, GET_FEED } from "./graphql/queries";
@@ -76,6 +77,7 @@ function ProtectedApp() {
         <Route path="/" element={<Feed />} />
         <Route path="/profile/:username" element={<ProfilePage />} />
         <Route path="/post/:postId" element={<PostPage />} />
+        <Route path="/messages" element={<MessagesPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

@@ -78,6 +78,33 @@ pub struct Comment {
     pub created_at: String,
 }
 
+// ── Conversation ─────────────────────────────────────────────────────────────
+
+#[derive(SimpleObject, Clone)]
+pub struct Conversation {
+    pub id: String,
+    pub other_user_id: String,
+    pub other_username: String,
+    pub other_picture: Option<String>,
+    pub status: String, // "active" | "pending"
+    pub is_requester: bool,
+    pub last_message: Option<String>,
+    pub updated_at: String,
+}
+
+// ── ChatMessage ───────────────────────────────────────────────────────────────
+
+#[derive(SimpleObject, Clone)]
+pub struct ChatMessage {
+    pub id: String,
+    pub conversation_id: String,
+    pub sender_id: String,
+    pub sender_username: String,
+    pub sender_picture: Option<String>,
+    pub content: String,
+    pub created_at: String,
+}
+
 // ── Notification ─────────────────────────────────────────────────────────────
 
 #[derive(SimpleObject, Clone)]

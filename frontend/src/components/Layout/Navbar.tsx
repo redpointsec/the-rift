@@ -23,6 +23,9 @@ export default function Navbar({ username }: { username: string }) {
       </div>
       <div className="nav-right">
         <NotificationBell />
+        <Link to="/messages" className="nav-messages" aria-label="Messages">
+          💬
+        </Link>
         <Link to={`/profile/${username}`} className="nav-username">
           {username}
         </Link>

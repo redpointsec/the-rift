@@ -38,6 +38,7 @@ function notifText(type: string): string {
     case "post_like":      return "liked your post.";
     case "comment":        return "commented on your post.";
     case "comment_like":   return "liked your comment.";
+    case "chat_request":   return "wants to chat with you.";
     default:               return "interacted with you.";
   }
 }
@@ -58,10 +59,15 @@ function NotificationItem({
     onCompleted: onAction,
   });
 
-  const isPostRelated = notif.notificationType !== "friend_request";
-  const contentLink = isPostRelated && notif.targetId
-    ? `/post/${notif.targetId}`
-    : `/profile/${notif.actorUsername}`;
+  // Route the notification click target based on type
+  let contentLink: string;
+  if (notif.notificationType === "friend_request") {
+    contentLink = `/profile/${notif.actorUsername}`;
+  } else if (notif.notificationType === "chat_request") {
+    contentLink = "/messages";
+  } else {
+    contentLink = notif.targetId ? `/post/${notif.targetId}` : `/profile/${notif.actorUsername}`;
+  }
 
   return (
     <div className={`notif-item${notif.read ? "" : " notif-unread"}`}>

@@ -124,3 +124,27 @@ export const MARK_NOTIFICATIONS_READ = gql`
     markNotificationsRead
   }
 `;
+
+export const START_CHAT = gql`
+  mutation StartChat($userId: ID!) {
+    startChat(userId: $userId) {
+      id
+      otherUserId
+      otherUsername
+      status
+      isRequester
+    }
+  }
+`;
+
+export const ACCEPT_CHAT_REQUEST = gql`
+  mutation AcceptChatRequest($conversationId: ID!) {
+    acceptChatRequest(conversationId: $conversationId)
+  }
+`;
+
+export const DECLINE_CHAT_REQUEST = gql`
+  mutation DeclineChatRequest($conversationId: ID!) {
+    declineChatRequest(conversationId: $conversationId)
+  }
+`;

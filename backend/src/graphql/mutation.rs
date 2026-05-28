@@ -6,10 +6,10 @@ use std::sync::Arc;
 use crate::{
     auth,
     db::Db,
-    graphql::types::{format_dt, user_doc_to_gql, AuthPayload, Comment, Post, User},
+    graphql::types::{format_dt, user_doc_to_gql, AuthPayload, Comment, Conversation, Post, User},
     models::{
-        comment::CommentDoc, friend::FriendDoc, like::LikeDoc, notification::NotificationDoc,
-        post::PostDoc, user::UserDoc,
+        comment::CommentDoc, conversation::ConversationDoc, friend::FriendDoc, like::LikeDoc,
+        message::MessageDoc, notification::NotificationDoc, post::PostDoc, user::UserDoc,
     },
 };
 
@@ -577,6 +577,195 @@ impl MutationRoot {
                 doc! { "user_id": &user_oid, "target_id": &comment_oid, "target_type": "comment" },
             )
             .await?;
+        Ok(true)
+    }
+
+    // ── Chat ─────────────────────────────────────────────────────────────────
+
+    /// Opens (or returns existing) conversation with another user.
+    /// If not friends, the conversation starts in "pending" status and sends a
+    /// chat_request notification.
+    async fn start_chat(&self, ctx: &Context<'_>, user_id: ID) -> Result<Conversation> {
+        let claims = ctx
+            .data::<crate::auth::Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let my_id =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+        let their_id =
+            ObjectId::parse_str(user_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
+
+        if my_id == their_id {
+            return Err(Error::new("Cannot chat with yourself"));
+        }
+
+        // Return existing conversation if one already exists
+        if let Some(existing) = db
+            .conversations
+            .find_one(doc! { "participant_ids": { "$all": [&my_id, &their_id] } })
+            .await?
+        {
+            let other = db
+                .users
+                .find_one(doc! { "_id": &their_id })
+                .await?
+                .ok_or_else(|| Error::new("User not found"))?;
+            let conv_id = existing.id.unwrap();
+            let last_msg: Option<String> = db
+                .messages
+                .find(doc! { "conversation_id": &conv_id })
+                .sort(doc! { "created_at": -1 })
+                .limit(1)
+                .await?
+                .try_collect::<Vec<MessageDoc>>()
+                .await?
+                .into_iter()
+                .next()
+                .map(|m| m.content);
+            return Ok(Conversation {
+                id: conv_id.to_hex(),
+                other_user_id: their_id.to_hex(),
+                other_username: other.username,
+                other_picture: other.profile_picture,
+                status: existing.status,
+                is_requester: existing.requester_id == my_id,
+                last_message: last_msg,
+                updated_at: format_dt(existing.updated_at),
+            });
+        }
+
+        // Check friendship so we know whether to mark as pending
+        let are_friends = db
+            .friends
+            .find_one(
+                doc! { "from_user_id": &my_id, "to_user_id": &their_id, "status": "accepted" },
+            )
+            .await?
+            .is_some();
+
+        let status = if are_friends { "active" } else { "pending" };
+        let now = DateTime::now();
+
+        let result = db
+            .conversations
+            .insert_one(ConversationDoc {
+                id: None,
+                participant_ids: vec![my_id, their_id],
+                requester_id: my_id,
+                status: status.into(),
+                created_at: now,
+                updated_at: now,
+            })
+            .await?;
+        let conv_id = result.inserted_id.as_object_id().unwrap();
+
+        // Non-friend chat triggers a notification the recipient can accept/decline
+        if !are_friends {
+            create_notification(&db, their_id, my_id, "chat_request", Some(conv_id)).await?;
+        }
+
+        let other = db
+            .users
+            .find_one(doc! { "_id": &their_id })
+            .await?
+            .ok_or_else(|| Error::new("User not found"))?;
+
+        Ok(Conversation {
+            id: conv_id.to_hex(),
+            other_user_id: their_id.to_hex(),
+            other_username: other.username,
+            other_picture: other.profile_picture,
+            status: status.into(),
+            is_requester: true,
+            last_message: None,
+            updated_at: format_dt(now),
+        })
+    }
+
+    /// Recipient accepts a pending chat request → conversation becomes "active".
+    async fn accept_chat_request(
+        &self,
+        ctx: &Context<'_>,
+        conversation_id: ID,
+    ) -> Result<bool> {
+        let claims = ctx
+            .data::<crate::auth::Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let my_id =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+        let conv_oid = ObjectId::parse_str(conversation_id.as_str())
+            .map_err(|_| Error::new("Invalid ID"))?;
+
+        let conv = db
+            .conversations
+            .find_one(doc! { "_id": &conv_oid })
+            .await?
+            .ok_or_else(|| Error::new("Conversation not found"))?;
+
+        // Only the non-requester participant may accept
+        if !conv.participant_ids.contains(&my_id) || conv.requester_id == my_id {
+            return Err(Error::new("Not authorized"));
+        }
+
+        db.conversations
+            .update_one(
+                doc! { "_id": &conv_oid },
+                doc! { "$set": { "status": "active", "updated_at": DateTime::now() } },
+            )
+            .await?;
+
+        // Clean up the chat_request notification
+        db.notifications
+            .delete_one(doc! {
+                "recipient_id": &my_id,
+                "actor_id": &conv.requester_id,
+                "notification_type": "chat_request",
+            })
+            .await?;
+
+        Ok(true)
+    }
+
+    /// Recipient declines a pending chat request → conversation is deleted.
+    async fn decline_chat_request(
+        &self,
+        ctx: &Context<'_>,
+        conversation_id: ID,
+    ) -> Result<bool> {
+        let claims = ctx
+            .data::<crate::auth::Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let my_id =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+        let conv_oid = ObjectId::parse_str(conversation_id.as_str())
+            .map_err(|_| Error::new("Invalid ID"))?;
+
+        let conv = db
+            .conversations
+            .find_one(doc! { "_id": &conv_oid })
+            .await?
+            .ok_or_else(|| Error::new("Conversation not found"))?;
+
+        if !conv.participant_ids.contains(&my_id) || conv.requester_id == my_id {
+            return Err(Error::new("Not authorized"));
+        }
+
+        db.conversations
+            .delete_one(doc! { "_id": &conv_oid })
+            .await?;
+        db.messages
+            .delete_many(doc! { "conversation_id": &conv_oid })
+            .await?;
+        db.notifications
+            .delete_one(doc! {
+                "recipient_id": &my_id,
+                "actor_id": &conv.requester_id,
+                "notification_type": "chat_request",
+            })
+            .await?;
+
         Ok(true)
     }
 }

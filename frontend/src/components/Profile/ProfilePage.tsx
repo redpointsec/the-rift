@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ADD_FRIEND, REMOVE_FRIEND, UPDATE_BIO,
   ACCEPT_FRIEND_REQUEST, DECLINE_FRIEND_REQUEST,
+  START_CHAT,
 } from "../../graphql/mutations";
 import { GET_FRIEND_STATUS, GET_FRIENDS, GET_USER, GET_USER_POSTS, ME } from "../../graphql/queries";
 import PostCard, { PostData } from "../Post/PostCard";
@@ -136,6 +137,24 @@ function Locked({ label }: { label: string }) {
   );
 }
 
+// ── Message button ────────────────────────────────────────────────────────────
+function MessageButton({ userId }: { userId: string }) {
+  const navigate = useNavigate();
+  const [startChat, { loading }] = useMutation(START_CHAT, {
+    variables: { userId },
+    onCompleted: () => navigate("/messages"),
+  });
+  return (
+    <button
+      className="btn-message"
+      disabled={loading}
+      onClick={() => startChat()}
+    >
+      {loading ? "…" : "💬 Message"}
+    </button>
+  );
+}
+
 // ── Main profile page ─────────────────────────────────────────────────────────
 export default function ProfilePage() {
   const { username } = useParams<{ username: string }>();
@@ -225,6 +244,7 @@ export default function ProfilePage() {
               status={friendStatus!}
               onToggle={() => { refetchStatus(); refetchFriends(); }}
             />
+            <MessageButton userId={user.id} />
           </div>
         )}
       </div>

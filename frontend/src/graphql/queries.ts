@@ -138,3 +138,32 @@ export const GET_COMMENTS = gql`
     }
   }
 `;
+
+export const GET_CONVERSATIONS = gql`
+  query GetConversations {
+    getConversations {
+      id
+      otherUserId
+      otherUsername
+      otherPicture
+      status
+      isRequester
+      lastMessage
+      updatedAt
+    }
+  }
+`;
+
+export const GET_MESSAGES = gql`
+  query GetMessages($conversationId: ID!) {
+    getMessages(conversationId: $conversationId) {
+      id
+      conversationId
+      senderId
+      senderUsername
+      senderPicture
+      content
+      createdAt
+    }
+  }
+`;

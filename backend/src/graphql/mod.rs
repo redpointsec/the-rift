@@ -9,9 +9,9 @@ pub mod types;
 
 pub type AppSchema = Schema<query::QueryRoot, mutation::MutationRoot, EmptySubscription>;
 
-pub fn build_schema(db: Db) -> AppSchema {
+pub fn build_schema(db: Arc<Db>) -> AppSchema {
     // VULN V-007: Introspection enabled with no auth guard
     Schema::build(query::QueryRoot, mutation::MutationRoot, EmptySubscription)
-        .data(Arc::new(db))
+        .data(db)
         .finish()
 }

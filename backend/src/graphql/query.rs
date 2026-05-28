@@ -6,8 +6,11 @@ use std::{collections::HashMap, sync::Arc};
 use crate::{
     auth::Claims,
     db::Db,
-    graphql::types::{format_dt, user_doc_to_gql, Comment, Notification, Post, User},
-    models::{comment::CommentDoc, like::LikeDoc, notification::NotificationDoc, post::PostDoc, user::UserDoc},
+    graphql::types::{format_dt, user_doc_to_gql, ChatMessage, Comment, Conversation, Notification, Post, User},
+    models::{
+        comment::CommentDoc, like::LikeDoc, message::MessageDoc, notification::NotificationDoc,
+        post::PostDoc, user::UserDoc,
+    },
 };
 
 pub struct QueryRoot;
@@ -387,6 +390,140 @@ impl QueryRoot {
                     like_count,
                     liked_by_me,
                     created_at: format_dt(c.created_at),
+                })
+            })
+            .collect())
+    }
+
+    async fn get_conversations(&self, ctx: &Context<'_>) -> Result<Vec<Conversation>> {
+        let claims = ctx
+            .data::<Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let viewer_oid =
+            ObjectId::parse_str(&claims.sub).map_err(|_| Error::new("Invalid ID"))?;
+
+        let convs: Vec<_> = db
+            .conversations
+            .find(doc! { "participant_ids": &viewer_oid })
+            .sort(doc! { "updated_at": -1 })
+            .await?
+            .try_collect()
+            .await?;
+
+        if convs.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let other_ids: Vec<ObjectId> = convs
+            .iter()
+            .filter_map(|c: &crate::models::conversation::ConversationDoc| {
+                c.participant_ids.iter().find(|&&id| id != viewer_oid).copied()
+            })
+            .collect();
+
+        let others: Vec<UserDoc> = db
+            .users
+            .find(doc! { "_id": { "$in": &other_ids } })
+            .await?
+            .try_collect()
+            .await?;
+        let other_map: HashMap<ObjectId, UserDoc> = others
+            .into_iter()
+            .filter_map(|u| u.id.map(|id| (id, u)))
+            .collect();
+
+        let conv_ids: Vec<ObjectId> = convs.iter().filter_map(|c| c.id).collect();
+        // Fetch last message per conversation (sorted desc, we take first per conv_id)
+        let last_msgs: Vec<MessageDoc> = db
+            .messages
+            .find(doc! { "conversation_id": { "$in": &conv_ids } })
+            .sort(doc! { "created_at": -1 })
+            .await?
+            .try_collect()
+            .await?;
+        // Build map: conv_id -> last message content
+        let mut last_msg_map: HashMap<ObjectId, String> = HashMap::new();
+        for m in last_msgs {
+            last_msg_map.entry(m.conversation_id).or_insert(m.content);
+        }
+
+        Ok(convs
+            .into_iter()
+            .filter_map(|c| {
+                let conv_id = c.id?;
+                let other_oid = c.participant_ids.iter().find(|&&id| id != viewer_oid)?;
+                let other = other_map.get(other_oid)?;
+                Some(Conversation {
+                    id: conv_id.to_hex(),
+                    other_user_id: other_oid.to_hex(),
+                    other_username: other.username.clone(),
+                    other_picture: other.profile_picture.clone(),
+                    status: c.status,
+                    is_requester: c.requester_id == viewer_oid,
+                    last_message: last_msg_map.get(&conv_id).cloned(),
+                    updated_at: format_dt(c.updated_at),
+                })
+            })
+            .collect())
+    }
+
+    // VULN V-010: IDOR — any authenticated user can read any conversation's messages
+    // by guessing MongoDB ObjectIds. No participant check performed.
+    async fn get_messages(
+        &self,
+        ctx: &Context<'_>,
+        conversation_id: ID,
+    ) -> Result<Vec<ChatMessage>> {
+        let _claims = ctx
+            .data::<Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+        let db = ctx.data::<Arc<Db>>()?;
+        let conv_oid =
+            ObjectId::parse_str(conversation_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
+
+        let msgs: Vec<MessageDoc> = db
+            .messages
+            .find(doc! { "conversation_id": &conv_oid })
+            .sort(doc! { "created_at": 1 })
+            .await?
+            .try_collect()
+            .await?;
+
+        if msgs.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let sender_ids: Vec<ObjectId> = {
+            let mut ids: Vec<ObjectId> = msgs.iter().map(|m| m.sender_id).collect();
+            ids.sort_unstable_by_key(|id| id.bytes());
+            ids.dedup();
+            ids
+        };
+        let senders: Vec<UserDoc> = db
+            .users
+            .find(doc! { "_id": { "$in": &sender_ids } })
+            .await?
+            .try_collect()
+            .await?;
+        let sender_map: HashMap<ObjectId, UserDoc> = senders
+            .into_iter()
+            .filter_map(|u| u.id.map(|id| (id, u)))
+            .collect();
+
+        Ok(msgs
+            .into_iter()
+            .filter_map(|m| {
+                let msg_id = m.id?;
+                let sender = sender_map.get(&m.sender_id)?;
+                Some(ChatMessage {
+                    id: msg_id.to_hex(),
+                    conversation_id: conv_oid.to_hex(),
+                    sender_id: m.sender_id.to_hex(),
+                    sender_username: sender.username.clone(),
+                    sender_picture: sender.profile_picture.clone(),
+                    content: m.content,
+                    created_at: format_dt(m.created_at),
                 })
             })
             .collect())
