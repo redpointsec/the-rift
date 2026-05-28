@@ -4,6 +4,7 @@ mod graphql;
 mod hidden;
 mod internal;
 mod models;
+mod url_vulns;
 mod ws;
 
 use async_graphql::http::GraphiQLSource;
@@ -74,6 +75,9 @@ async fn ws_upgrade(
 
 #[tokio::main]
 async fn main() {
+    // Seed fake report files for the path-traversal demo endpoint (V-017)
+    url_vulns::seed_report_files().await;
+
     let database = Arc::new(db::connect().await.expect("Failed to connect to MongoDB"));
     let schema = graphql::build_schema(Arc::clone(&database));
 
@@ -105,6 +109,10 @@ async fn main() {
         .route("/graphql",  post(graphql_handler))
         .route("/graphiql", get(graphiql))
         .route("/ws",       get(ws_upgrade))
+        // ── URL manipulation routes (VULN V-015 / V-016 / V-017) ──────────
+        .route("/redirect",     get(url_vulns::open_redirect))
+        .route("/api/preview",  get(url_vulns::link_preview))
+        .route("/api/export",   get(url_vulns::file_export))
         // ── Hidden / exposed-file routes (VULN V-013) ─────────────────────
         .route("/.env",              get(hidden::env_handler))
         .route("/.git/config",       get(hidden::git_config_handler))
@@ -125,5 +133,8 @@ async fn main() {
     println!("--- Intentional vulns ---");
     println!("VULN V-013   →  /.env  /.git/config  /backup.sql  /admin  /api/v2/debug");
     println!("VULN V-014   →  /internal/* (Host: internal.therift.local)");
+    println!("VULN V-015   →  /redirect?to=  /redirect?next=");
+    println!("VULN V-016   →  /api/preview?url=");
+    println!("VULN V-017   →  /api/export?file=");
     axum::serve(listener, app).await.unwrap();
 }
