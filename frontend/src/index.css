@@ -1201,6 +1201,92 @@ body {
   overflow: hidden;
 }
 
+/* ── New-chat friend picker ─────────────────────── */
+.conv-new-chat {
+  border-bottom: 1px solid rgba(120, 90, 40, 0.2);
+  padding: 10px 12px;
+  position: relative;
+}
+
+.friend-picker-wrap {
+  position: relative;
+}
+
+.friend-picker-input {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(120, 90, 40, 0.35);
+  border-radius: var(--radius);
+  color: var(--gold-light);
+  font-family: var(--font-body);
+  font-size: 13px;
+  outline: none;
+  padding: 7px 10px;
+  transition: border-color 0.2s;
+  width: 100%;
+}
+.friend-picker-input:focus { border-color: var(--gold); }
+.friend-picker-input::placeholder { color: var(--muted); }
+
+.friend-picker-dropdown {
+  background: var(--surface);
+  border: 1px solid var(--border-gold);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  left: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 300;
+}
+
+.friend-picker-empty {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+  padding: 14px;
+  text-align: center;
+}
+
+.friend-picker-item {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  padding: 9px 12px;
+  transition: background 0.1s;
+}
+.friend-picker-item:hover { background: rgba(200, 155, 60, 0.08); }
+
+.friend-picker-avatar {
+  border-radius: 50%;
+  flex-shrink: 0;
+  height: 30px;
+  object-fit: cover;
+  width: 30px;
+}
+
+.friend-picker-avatar-placeholder {
+  align-items: center;
+  background: var(--surface2);
+  border: 1px solid rgba(200, 155, 60, 0.25);
+  border-radius: 50%;
+  color: var(--muted);
+  display: flex;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  height: 30px;
+  justify-content: center;
+  width: 30px;
+}
+
+.friend-picker-name {
+  color: var(--text);
+  font-size: 13px;
+}
+
 /* ── Conversation list (left) ───────────────────── */
 .conv-list {
   background: var(--surface);

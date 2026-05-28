@@ -140,16 +140,21 @@ function Locked({ label }: { label: string }) {
 // ── Message button ────────────────────────────────────────────────────────────
 function MessageButton({ userId }: { userId: string }) {
   const navigate = useNavigate();
-  const [startChat, { loading }] = useMutation(START_CHAT, {
-    variables: { userId },
-    onCompleted: () => navigate("/messages"),
-  });
+  const [startChat, { loading }] = useMutation(START_CHAT);
+
+  async function handleClick() {
+    try {
+      const result = await startChat({ variables: { userId } });
+      if (result.data?.startChat) {
+        navigate("/messages");
+      }
+    } catch (e) {
+      console.error("startChat failed:", e);
+    }
+  }
+
   return (
-    <button
-      className="btn-message"
-      disabled={loading}
-      onClick={() => startChat()}
-    >
+    <button className="btn-message" disabled={loading} onClick={handleClick}>
       {loading ? "…" : "💬 Message"}
     </button>
   );

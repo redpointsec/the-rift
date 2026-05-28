@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
-import { ME, GET_CONVERSATIONS, GET_MESSAGES } from "../../graphql/queries";
-import { ACCEPT_CHAT_REQUEST, DECLINE_CHAT_REQUEST } from "../../graphql/mutations";
+import { ME, GET_CONVERSATIONS, GET_MESSAGES, GET_FRIENDS } from "../../graphql/queries";
+import { ACCEPT_CHAT_REQUEST, DECLINE_CHAT_REQUEST, START_CHAT } from "../../graphql/mutations";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -25,6 +25,100 @@ interface WsMessage {
   senderPicture?: string;
   content: string;
   createdAt: string;
+}
+
+interface Friend {
+  id: string;
+  username: string;
+  profilePicture?: string;
+}
+
+// ── Friend picker (new conversation) ─────────────────────────────────────────
+
+function FriendPicker({
+  myId,
+  onSelect,
+}: {
+  myId: string;
+  onSelect: (friendId: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  const { data } = useQuery(GET_FRIENDS, {
+    variables: { userId: myId },
+    skip: !myId,
+  });
+  const friends: Friend[] = data?.getFriends ?? [];
+
+  const filtered = query.trim()
+    ? friends.filter((f) =>
+        f.username.toLowerCase().includes(query.toLowerCase())
+      )
+    : friends;
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    function handler(e: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  return (
+    <div className="friend-picker-wrap" ref={wrapRef}>
+      <input
+        className="friend-picker-input"
+        placeholder="Search friends to chat…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onFocus={() => setOpen(true)}
+      />
+      {open && (
+        <div className="friend-picker-dropdown">
+          {filtered.length === 0 ? (
+            <p className="friend-picker-empty">
+              {friends.length === 0 ? "No friends yet." : "No match."}
+            </p>
+          ) : (
+            filtered.map((f) => (
+              <div
+                key={f.id}
+                className="friend-picker-item"
+                onMouseDown={() => {
+                  setOpen(false);
+                  setQuery("");
+                  onSelect(f.id);
+                }}
+              >
+                {f.profilePicture ? (
+                  <img
+                    className="friend-picker-avatar"
+                    src={f.profilePicture}
+                    alt={f.username}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.opacity = "0.2";
+                    }}
+                  />
+                ) : (
+                  <div className="friend-picker-avatar-placeholder">
+                    {f.username[0]?.toUpperCase()}
+                  </div>
+                )}
+                <span className="friend-picker-name">{f.username}</span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // ── MessagesPage ──────────────────────────────────────────────────────────────
@@ -60,7 +154,12 @@ export default function MessagesPage() {
     skip: !selectedConvId,
   });
 
-  // Seed liveMessages whenever we switch conversation or history loads
+  // Reset messages when switching conversation
+  useEffect(() => {
+    setLiveMessages([]);
+  }, [selectedConvId]);
+
+  // Seed liveMessages when history loads (after reset clears them)
   useEffect(() => {
     if (!msgsData?.getMessages) return;
     setLiveMessages(
@@ -74,12 +173,7 @@ export default function MessagesPage() {
         createdAt: m.createdAt,
       }))
     );
-  }, [msgsData, selectedConvId]);
-
-  // Reset messages when switching conversation
-  useEffect(() => {
-    setLiveMessages([]);
-  }, [selectedConvId]);
+  }, [msgsData]);
 
   // ── Chat mutations ──────────────────────────────────────────────────────────
   const [acceptChat] = useMutation(ACCEPT_CHAT_REQUEST, {
@@ -92,10 +186,25 @@ export default function MessagesPage() {
     },
   });
 
+  const [startChat] = useMutation(START_CHAT);
+
+  async function openChatWith(friendId: string) {
+    try {
+      const result = await startChat({ variables: { userId: friendId } });
+      const conv = result.data?.startChat;
+      if (conv?.id) {
+        await refetchConvs();
+        setSelectedConvId(conv.id);
+      }
+    } catch (e) {
+      console.error("startChat failed:", e);
+    }
+  }
+
   // ── WebSocket ───────────────────────────────────────────────────────────────
   // VULN V-009: The JWT is passed as a URL query-parameter.
   // It will appear in: nginx/Apache access logs, browser history, and any
-  // proxy logs — giving an attacker log-read access a free session hijack.
+  // proxy logs — giving an attacker with log-read access a free session hijack.
   useEffect(() => {
     const token = localStorage.getItem("auth_token");
     if (!token) return;
@@ -169,10 +278,20 @@ export default function MessagesPage() {
           </button>
         </div>
 
+        {/* Friend search — start new conversation */}
+        {myId && (
+          <div className="conv-new-chat">
+            <FriendPicker myId={myId} onSelect={openChatWith} />
+          </div>
+        )}
+
         {convsLoading && conversations.length === 0 ? (
           <p className="conv-empty">Loading…</p>
         ) : conversations.length === 0 ? (
-          <p className="conv-empty">No conversations yet.<br />Visit a profile to start one.</p>
+          <p className="conv-empty">
+            No conversations yet.<br />
+            Search for a friend above to start one.
+          </p>
         ) : (
           conversations.map((c) => (
             <div
