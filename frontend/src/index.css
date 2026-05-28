@@ -577,6 +577,7 @@ body {
 .profile-actions {
   align-items: flex-end;
   display: flex;
+  gap: 8px;
   padding-bottom: 12px;
 }
 
@@ -1251,13 +1252,36 @@ body {
 
 .friend-picker-item {
   align-items: center;
+  background: transparent;
+  border: none;
   cursor: pointer;
   display: flex;
   gap: 10px;
   padding: 9px 12px;
+  text-align: left;
   transition: background 0.1s;
+  width: 100%;
 }
 .friend-picker-item:hover { background: rgba(200, 155, 60, 0.08); }
+
+.conv-opening {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 4px 0 0;
+  padding: 0 2px;
+  text-align: center;
+}
+
+.conv-error {
+  background: rgba(232, 64, 87, 0.1);
+  border: 1px solid rgba(232, 64, 87, 0.3);
+  border-radius: var(--radius);
+  color: #e84057;
+  font-size: 11px;
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  word-break: break-word;
+}
 
 .friend-picker-avatar {
   border-radius: 50%;

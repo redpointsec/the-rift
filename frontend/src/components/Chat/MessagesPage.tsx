@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@apollo/client";
 import { ME, GET_CONVERSATIONS, GET_MESSAGES, GET_FRIENDS } from "../../graphql/queries";
 import { ACCEPT_CHAT_REQUEST, DECLINE_CHAT_REQUEST, START_CHAT } from "../../graphql/mutations";
@@ -11,7 +11,7 @@ interface Conversation {
   otherUserId: string;
   otherUsername: string;
   otherPicture?: string;
-  status: string;   // "active" | "pending"
+  status: string;
   isRequester: boolean;
   lastMessage?: string;
   updatedAt: string;
@@ -33,7 +33,7 @@ interface Friend {
   profilePicture?: string;
 }
 
-// ── Friend picker (new conversation) ─────────────────────────────────────────
+// ── Friend picker ─────────────────────────────────────────────────────────────
 
 function FriendPicker({
   myId,
@@ -71,6 +71,12 @@ function FriendPicker({
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
+  function handleSelect(id: string) {
+    setOpen(false);
+    setQuery("");
+    onSelect(id);
+  }
+
   return (
     <div className="friend-picker-wrap" ref={wrapRef}>
       <input
@@ -88,14 +94,11 @@ function FriendPicker({
             </p>
           ) : (
             filtered.map((f) => (
-              <div
+              <button
                 key={f.id}
+                type="button"
                 className="friend-picker-item"
-                onMouseDown={() => {
-                  setOpen(false);
-                  setQuery("");
-                  onSelect(f.id);
-                }}
+                onClick={() => handleSelect(f.id)}
               >
                 {f.profilePicture ? (
                   <img
@@ -112,7 +115,7 @@ function FriendPicker({
                   </div>
                 )}
                 <span className="friend-picker-name">{f.username}</span>
-              </div>
+              </button>
             ))
           )}
         </div>
@@ -125,18 +128,21 @@ function FriendPicker({
 
 export default function MessagesPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: meData } = useQuery(ME);
   const myId: string | undefined = meData?.me?.id;
 
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
-  // Live messages for the open conversation (seeded from GQL, updated via WS)
   const [liveMessages, setLiveMessages] = useState<WsMessage[]>([]);
   const [input, setInput] = useState("");
+  const [chatError, setChatError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Track which userId we've already auto-opened so the effect doesn't loop
+  const autoOpenedRef = useRef<string | null>(null);
 
-  // ── Conversation list ───────────────────────────────────────────────────────
+  // ── Conversations ─────────────────────────────────────────────────────────
   const {
     data: convsData,
     loading: convsLoading,
@@ -148,18 +154,16 @@ export default function MessagesPage() {
   const isPendingRecipient =
     selectedConv?.status === "pending" && !selectedConv.isRequester;
 
-  // ── Message history (GraphQL) ───────────────────────────────────────────────
+  // ── Message history ───────────────────────────────────────────────────────
   const { data: msgsData } = useQuery(GET_MESSAGES, {
     variables: { conversationId: selectedConvId },
     skip: !selectedConvId,
   });
 
-  // Reset messages when switching conversation
   useEffect(() => {
     setLiveMessages([]);
   }, [selectedConvId]);
 
-  // Seed liveMessages when history loads (after reset clears them)
   useEffect(() => {
     if (!msgsData?.getMessages) return;
     setLiveMessages(
@@ -175,7 +179,7 @@ export default function MessagesPage() {
     );
   }, [msgsData]);
 
-  // ── Chat mutations ──────────────────────────────────────────────────────────
+  // ── Mutations ─────────────────────────────────────────────────────────────
   const [acceptChat] = useMutation(ACCEPT_CHAT_REQUEST, {
     onCompleted: () => refetchConvs(),
   });
@@ -185,26 +189,52 @@ export default function MessagesPage() {
       refetchConvs();
     },
   });
+  const [startChat, { loading: startingChat }] = useMutation(START_CHAT);
 
-  const [startChat] = useMutation(START_CHAT);
-
-  async function openChatWith(friendId: string) {
+  async function openChatWith(userId: string) {
+    setChatError(null);
     try {
-      const result = await startChat({ variables: { userId: friendId } });
+      const result = await startChat({ variables: { userId } });
       const conv = result.data?.startChat;
       if (conv?.id) {
-        await refetchConvs();
-        setSelectedConvId(conv.id);
+        const { data: fresh } = await refetchConvs();
+        // find the conversation in the refreshed list
+        const convInList = (fresh?.getConversations as Conversation[] | undefined)
+          ?.find((c) => c.id === conv.id);
+        if (convInList || conv.id) {
+          setSelectedConvId(conv.id);
+        }
+      } else if (result.errors?.length) {
+        setChatError(result.errors[0].message);
       }
-    } catch (e) {
-      console.error("startChat failed:", e);
+    } catch (e: any) {
+      console.error("startChat error:", e);
+      setChatError(e?.message ?? "Could not open chat. Is the backend running?");
     }
   }
 
-  // ── WebSocket ───────────────────────────────────────────────────────────────
-  // VULN V-009: The JWT is passed as a URL query-parameter.
-  // It will appear in: nginx/Apache access logs, browser history, and any
-  // proxy logs — giving an attacker with log-read access a free session hijack.
+  // ── Auto-open from ?with= param (set by profile page message button) ──────
+  useEffect(() => {
+    const withId = searchParams.get("with");
+    if (!withId || !myId || autoOpenedRef.current === withId) return;
+
+    // First check if a conversation already exists in the list
+    const existing = conversations.find((c) => c.otherUserId === withId);
+    if (existing) {
+      autoOpenedRef.current = withId;
+      setSelectedConvId(existing.id);
+      setSearchParams({});
+      return;
+    }
+
+    // Otherwise create/open via mutation
+    autoOpenedRef.current = withId;
+    openChatWith(withId).then(() => setSearchParams({}));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, myId, conversations]);
+
+  // ── WebSocket ─────────────────────────────────────────────────────────────
+  // VULN V-009: JWT passed as URL query param — visible in server/proxy logs.
   useEffect(() => {
     const token = localStorage.getItem("auth_token");
     if (!token) return;
@@ -224,7 +254,6 @@ export default function MessagesPage() {
             content: msg.content,
             createdAt: msg.created_at,
           };
-          // Only append to the live feed if it belongs to the open conversation
           setSelectedConvId((cur) => {
             if (cur === msg.conversation_id) {
               setLiveMessages((prev) =>
@@ -239,65 +268,57 @@ export default function MessagesPage() {
     };
 
     ws.onerror = () => {};
-
-    return () => {
-      ws.close();
-    };
+    return () => { ws.close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-scroll to bottom when new messages arrive
+  // Auto-scroll
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [liveMessages]);
 
-  // ── Send ────────────────────────────────────────────────────────────────────
+  // ── Send ──────────────────────────────────────────────────────────────────
   function sendMessage() {
     if (!input.trim() || !selectedConvId || !wsRef.current) return;
     if (wsRef.current.readyState !== WebSocket.OPEN) return;
-
     wsRef.current.send(
-      JSON.stringify({
-        type: "send_message",
-        conversation_id: selectedConvId,
-        content: input.trim(),
-      })
+      JSON.stringify({ type: "send_message", conversation_id: selectedConvId, content: input.trim() })
     );
     setInput("");
   }
 
-  // ── Render ──────────────────────────────────────────────────────────────────
+  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="messages-page">
-      {/* Left sidebar — conversation list */}
+      {/* Left sidebar */}
       <div className="conv-list">
         <div className="conv-list-header">
           <h2 className="conv-list-title">Messages</h2>
-          <button className="btn-back conv-back" onClick={() => navigate(-1)}>
-            ← Back
-          </button>
+          <button className="btn-back conv-back" onClick={() => navigate(-1)}>← Back</button>
         </div>
 
-        {/* Friend search — start new conversation */}
         {myId && (
           <div className="conv-new-chat">
             <FriendPicker myId={myId} onSelect={openChatWith} />
+            {startingChat && <p className="conv-opening">Opening…</p>}
+            {chatError && (
+              <p className="conv-error" title={chatError}>
+                ⚠ {chatError.length > 60 ? chatError.slice(0, 57) + "…" : chatError}
+              </p>
+            )}
           </div>
         )}
 
         {convsLoading && conversations.length === 0 ? (
           <p className="conv-empty">Loading…</p>
         ) : conversations.length === 0 ? (
-          <p className="conv-empty">
-            No conversations yet.<br />
-            Search for a friend above to start one.
-          </p>
+          <p className="conv-empty">No conversations yet.<br />Search for a friend above.</p>
         ) : (
           conversations.map((c) => (
             <div
               key={c.id}
               className={`conv-item${c.id === selectedConvId ? " active" : ""}${c.status === "pending" ? " pending" : ""}`}
-              onClick={() => setSelectedConvId(c.id)}
+              onClick={() => { setChatError(null); setSelectedConvId(c.id); }}
             >
               <div className="conv-avatar-wrap">
                 {c.otherPicture ? (
@@ -305,18 +326,14 @@ export default function MessagesPage() {
                     className="conv-avatar"
                     src={c.otherPicture}
                     alt={c.otherUsername}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.opacity = "0.2";
-                    }}
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.opacity = "0.2"; }}
                   />
                 ) : (
                   <div className="conv-avatar-placeholder">
                     {c.otherUsername[0]?.toUpperCase()}
                   </div>
                 )}
-                {c.status === "pending" && (
-                  <span className="conv-pending-dot" title="Pending" />
-                )}
+                {c.status === "pending" && <span className="conv-pending-dot" title="Pending" />}
               </div>
               <div className="conv-meta">
                 <span className="conv-username">{c.otherUsername}</span>
@@ -325,28 +342,22 @@ export default function MessagesPage() {
                     {c.isRequester ? "Pending" : "Request"}
                   </span>
                 )}
-                {c.lastMessage && (
-                  <span className="conv-preview">{c.lastMessage}</span>
-                )}
+                {c.lastMessage && <span className="conv-preview">{c.lastMessage}</span>}
               </div>
             </div>
           ))
         )}
       </div>
 
-      {/* Right panel — message thread */}
+      {/* Right panel */}
       <div className="chat-panel">
         {!selectedConvId ? (
           <div className="chat-empty">Select a conversation to start chatting.</div>
         ) : (
           <>
-            {/* Chat header */}
             <div className="chat-header">
-              <Link
-                to={`/profile/${selectedConv?.otherUsername}`}
-                className="chat-partner-link"
-              >
-                {selectedConv?.otherUsername}
+              <Link to={`/profile/${selectedConv?.otherUsername}`} className="chat-partner-link">
+                {selectedConv?.otherUsername ?? "…"}
               </Link>
               {selectedConv?.status === "pending" && (
                 <span className="chat-status-badge">
@@ -355,7 +366,6 @@ export default function MessagesPage() {
               )}
             </div>
 
-            {/* Pending-request accept/decline prompt */}
             {isPendingRecipient ? (
               <div className="chat-request-prompt">
                 <p className="chat-request-text">
@@ -364,17 +374,13 @@ export default function MessagesPage() {
                 <div className="chat-request-actions">
                   <button
                     className="btn-accept-request"
-                    onClick={() =>
-                      acceptChat({ variables: { conversationId: selectedConvId } })
-                    }
+                    onClick={() => acceptChat({ variables: { conversationId: selectedConvId } })}
                   >
                     Accept
                   </button>
                   <button
                     className="btn-decline-request"
-                    onClick={() =>
-                      declineChat({ variables: { conversationId: selectedConvId } })
-                    }
+                    onClick={() => declineChat({ variables: { conversationId: selectedConvId } })}
                   >
                     Decline
                   </button>
@@ -382,7 +388,6 @@ export default function MessagesPage() {
               </div>
             ) : (
               <>
-                {/* Message bubbles */}
                 <div className="chat-messages">
                   {liveMessages.map((m) => (
                     <div
@@ -392,42 +397,27 @@ export default function MessagesPage() {
                       {m.senderId !== myId && (
                         <span className="bubble-sender">{m.senderUsername}</span>
                       )}
-                      {/* VULN V-011: content rendered with dangerouslySetInnerHTML
-                          so that HTML/JS injected by a malicious sender executes in
-                          the victim's browser — stored XSS via WebSocket. */}
+                      {/* VULN V-011: dangerouslySetInnerHTML — stored XSS surface */}
                       <span
                         className="bubble-text"
-                        // eslint-disable-next-line react/no-danger
                         dangerouslySetInnerHTML={{ __html: m.content }}
                       />
                       <span className="bubble-time">
-                        {new Date(m.createdAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                       </span>
                     </div>
                   ))}
                   <div ref={bottomRef} />
                 </div>
-
-                {/* Input row */}
                 <div className="chat-input-row">
                   <input
                     className="chat-input"
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        sendMessage();
-                      }
-                    }}
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
                     placeholder="Send a message…"
                   />
-                  <button className="btn-send" onClick={sendMessage}>
-                    Send
-                  </button>
+                  <button className="btn-send" onClick={sendMessage}>Send</button>
                 </div>
               </>
             )}

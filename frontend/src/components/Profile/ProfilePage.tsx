@@ -4,7 +4,6 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ADD_FRIEND, REMOVE_FRIEND, UPDATE_BIO,
   ACCEPT_FRIEND_REQUEST, DECLINE_FRIEND_REQUEST,
-  START_CHAT,
 } from "../../graphql/mutations";
 import { GET_FRIEND_STATUS, GET_FRIENDS, GET_USER, GET_USER_POSTS, ME } from "../../graphql/queries";
 import PostCard, { PostData } from "../Post/PostCard";
@@ -138,24 +137,16 @@ function Locked({ label }: { label: string }) {
 }
 
 // ── Message button ────────────────────────────────────────────────────────────
+// Navigate immediately; MessagesPage picks up the `?with=` param and opens
+// the conversation — so the button always visibly does something.
 function MessageButton({ userId }: { userId: string }) {
   const navigate = useNavigate();
-  const [startChat, { loading }] = useMutation(START_CHAT);
-
-  async function handleClick() {
-    try {
-      const result = await startChat({ variables: { userId } });
-      if (result.data?.startChat) {
-        navigate("/messages");
-      }
-    } catch (e) {
-      console.error("startChat failed:", e);
-    }
-  }
-
   return (
-    <button className="btn-message" disabled={loading} onClick={handleClick}>
-      {loading ? "…" : "💬 Message"}
+    <button
+      className="btn-message"
+      onClick={() => navigate(`/messages?with=${userId}`)}
+    >
+      💬 Message
     </button>
   );
 }
