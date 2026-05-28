@@ -134,8 +134,10 @@ INSERT INTO users VALUES
 
 /// VULN V-013d
 /// Admin panel whose authentication is implemented entirely in client-side
-/// JavaScript.  Credentials are visible in the HTML source.  The "session" is
-/// never validated server-side: /admin/dashboard is freely accessible.
+/// JavaScript.  The developer base64-encoded the credentials thinking it added
+/// security — atob() decodes them at runtime so the check still runs in the
+/// browser.  The "session" is never validated server-side: /admin/dashboard
+/// is freely accessible without ever submitting the login form.
 pub async fn admin_panel_handler() -> impl IntoResponse {
     Html(
         r#"<!DOCTYPE html>
@@ -158,11 +160,6 @@ pub async fn admin_panel_handler() -> impl IntoResponse {
   </style>
 </head>
 <body>
-  <!--
-    TODO @devops: rotate these before GA launch  — ticket RIFT-101
-    admin  /  Rift@dmin2024!
-    token  =  rift_adm1n_9f2a1c4e
-  -->
   <div class="card">
     <h1>⚔ Rift Admin Panel</h1>
     <label>Username<input type="text"     id="u" autocomplete="off" /></label>
@@ -171,11 +168,10 @@ pub async fn admin_panel_handler() -> impl IntoResponse {
     <p class="hint">Authorised personnel only. <a href="/admin/dashboard">Dashboard →</a></p>
   </div>
   <script>
-    // FIXME: move auth check server-side before launch — RIFT-102
-    const CREDS = { user: 'admin', pass: 'Rift@dmin2024!' };
     function login() {
-      if (document.getElementById('u').value === CREDS.user &&
-          document.getElementById('p').value === CREDS.pass) {
+      const u = document.getElementById('u').value;
+      const p = document.getElementById('p').value;
+      if (u === atob('YWRtaW4=') && p === atob('UmlmdEBkbWluMjAyNCE=')) {
         window.location.href = '/admin/dashboard';
       } else {
         alert('Invalid credentials');
@@ -210,14 +206,13 @@ pub async fn admin_dashboard_handler() -> impl IntoResponse {
   <h1>⚔ Admin Dashboard</h1>
   <p>Welcome. No session was validated to reach this page.</p>
   <ul>
-    <li>→ <a href="/internal/users">GET /internal/users</a> — full user dump (Host: internal.therift.local)</li>
-    <li>→ <a href="/internal/config">GET /internal/config</a> — live app config</li>
     <li>→ <a href="/api/v2/debug">GET /api/v2/debug</a> — debug info</li>
     <li>→ <a href="/backup.sql">GET /backup.sql</a> — latest database backup</li>
+    <li>→ User management (internal API — see devops runbook)</li>
+    <li>→ Config viewer (internal API — see devops runbook)</li>
   </ul>
-  <p class="warn">Note: this panel has no server-side authentication. The login page
-  checked credentials in JavaScript only. Anyone who knows this URL — or finds it
-  via a scanner — has full access.</p>
+  <p class="warn">Note: session management is handled by the CDN edge layer.
+  Contact devops@therift.gg if you are locked out.</p>
 </body>
 </html>"#,
     )
