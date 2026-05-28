@@ -16,7 +16,11 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{mpsc, Mutex};
 
-use crate::{auth::Claims, db::Db, models::message::MessageDoc};
+use crate::{
+    auth::Claims,
+    db::Db,
+    models::{message::MessageDoc, notification::NotificationDoc},
+};
 
 // ── Shared state ──────────────────────────────────────────────────────────────
 
@@ -209,11 +213,57 @@ async fn send_message(
         return;
     };
 
-    // Broadcast to every participant who currently has an open connection.
-    let connected = state.connected.lock().await;
-    for pid in &conv.participant_ids {
-        if let Some(tx) = connected.get(pid) {
-            let _ = tx.send(outgoing.clone());
+    // Broadcast to every participant who currently has an open WS connection.
+    // Simultaneously collect participants who are NOT connected so we can
+    // create a bell notification for them.
+    let offline: Vec<ObjectId> = {
+        let connected = state.connected.lock().await;
+        let mut offline = Vec::new();
+        for pid in &conv.participant_ids {
+            if let Some(tx) = connected.get(pid) {
+                let _ = tx.send(outgoing.clone());
+            } else if *pid != sender_oid {
+                // Participant has no open WS — they'll miss the live message.
+                offline.push(*pid);
+            }
+        }
+        offline
+        // MutexGuard dropped here before any async work.
+    };
+
+    // Create a bell notification for each offline participant.
+    // Deduplicated per (recipient, sender, conversation) so the badge increments
+    // at most once per unread session — not once per message.
+    for pid in offline {
+        let already_unread = state
+            .db
+            .notifications
+            .find_one(doc! {
+                "recipient_id": &pid,
+                "actor_id": &sender_oid,
+                "notification_type": "new_message",
+                "target_id": &conv_oid,
+                "read": false,
+            })
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+
+        if !already_unread {
+            let _ = state
+                .db
+                .notifications
+                .insert_one(NotificationDoc {
+                    id: None,
+                    recipient_id: pid,
+                    actor_id: sender_oid,
+                    notification_type: "new_message".into(),
+                    target_id: Some(conv_oid),
+                    read: false,
+                    created_at: now,
+                })
+                .await;
         }
     }
 }

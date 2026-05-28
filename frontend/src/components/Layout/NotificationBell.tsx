@@ -8,6 +8,8 @@ import {
 import {
   ACCEPT_FRIEND_REQUEST,
   DECLINE_FRIEND_REQUEST,
+  ACCEPT_CHAT_REQUEST,
+  DECLINE_CHAT_REQUEST,
   MARK_NOTIFICATIONS_READ,
 } from "../../graphql/mutations";
 
@@ -39,6 +41,7 @@ function notifText(type: string): string {
     case "comment":        return "commented on your post.";
     case "comment_like":   return "liked your comment.";
     case "chat_request":   return "wants to chat with you.";
+    case "new_message":    return "sent you a message.";
     default:               return "interacted with you.";
   }
 }
@@ -58,13 +61,22 @@ function NotificationItem({
     variables: { userId: notif.actorId },
     onCompleted: onAction,
   });
+  const [acceptChat, { loading: acceptingChat }] = useMutation(ACCEPT_CHAT_REQUEST, {
+    variables: { conversationId: notif.targetId },
+    onCompleted: onAction,
+  });
+  const [declineChat, { loading: decliningChat }] = useMutation(DECLINE_CHAT_REQUEST, {
+    variables: { conversationId: notif.targetId },
+    onCompleted: onAction,
+  });
 
   // Route the notification click target based on type
   let contentLink: string;
   if (notif.notificationType === "friend_request") {
     contentLink = `/profile/${notif.actorUsername}`;
-  } else if (notif.notificationType === "chat_request") {
-    contentLink = "/messages";
+  } else if (notif.notificationType === "chat_request" || notif.notificationType === "new_message") {
+    // Open the specific conversation via the ?with= param
+    contentLink = `/messages?with=${notif.actorId}`;
   } else {
     contentLink = notif.targetId ? `/post/${notif.targetId}` : `/profile/${notif.actorUsername}`;
   }
@@ -106,6 +118,25 @@ function NotificationItem({
               onClick={() => decline()}
             >
               {declining ? "…" : "Decline"}
+            </button>
+          </div>
+        )}
+
+        {notif.notificationType === "chat_request" && notif.targetId && (
+          <div className="notif-fr-actions">
+            <button
+              className="btn-accept-request"
+              disabled={acceptingChat || decliningChat}
+              onClick={() => acceptChat()}
+            >
+              {acceptingChat ? "…" : "Accept"}
+            </button>
+            <button
+              className="btn-decline-request"
+              disabled={acceptingChat || decliningChat}
+              onClick={() => declineChat()}
+            >
+              {decliningChat ? "…" : "Decline"}
             </button>
           </div>
         )}
