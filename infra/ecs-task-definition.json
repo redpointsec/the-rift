@@ -1,0 +1,87 @@
+{
+  "_comment": "Replace <ACCOUNT_ID> and <REGION> before registering. See infra/README.md.",
+
+  "family": "vulnerable-app",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+
+  "cpu": "1024",
+  "memory": "2048",
+
+  "taskRoleArn":      "arn:aws:iam::<ACCOUNT_ID>:role/rift-task-role-no-perms",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/rift-execution-role",
+
+  "containerDefinitions": [
+
+    {
+      "name": "frontend",
+      "image": "<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/vulnerable-app-frontend:latest",
+      "essential": true,
+      "portMappings": [
+        { "containerPort": 80, "protocol": "tcp" }
+      ],
+      "environment": [
+        {
+          "name": "BACKEND_HOST",
+          "value": "localhost"
+        }
+      ],
+      "dependsOn": [
+        { "containerName": "backend", "condition": "START" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group":         "/ecs/vulnerable-app",
+          "awslogs-region":        "<REGION>",
+          "awslogs-stream-prefix": "frontend"
+        }
+      }
+    },
+
+    {
+      "name": "backend",
+      "image": "<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/vulnerable-app-backend:latest",
+      "essential": true,
+      "portMappings": [],
+      "environment": [
+        {
+          "name": "MONGODB_URI",
+          "value": "mongodb://localhost:27017"
+        },
+        {
+          "name": "JWT_SECRET",
+          "value": "secret"
+        }
+      ],
+      "dependsOn": [
+        { "containerName": "mongo", "condition": "START" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group":         "/ecs/vulnerable-app",
+          "awslogs-region":        "<REGION>",
+          "awslogs-stream-prefix": "backend"
+        }
+      }
+    },
+
+    {
+      "name": "mongo",
+      "image": "mongo:7",
+      "essential": false,
+      "portMappings": [],
+      "environment": [],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group":         "/ecs/vulnerable-app",
+          "awslogs-region":        "<REGION>",
+          "awslogs-stream-prefix": "mongo"
+        }
+      }
+    }
+
+  ]
+}

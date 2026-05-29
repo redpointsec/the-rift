@@ -1,0 +1,47 @@
+# Local integration testing of the production Docker images.
+# For day-to-day development, run Vite (npm run dev) and cargo run separately.
+#
+# Usage:
+#   docker compose up --build        # build and start everything
+#   docker compose down -v           # stop and remove volumes
+
+services:
+
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo_data:/data/db
+    # Not exposed to the host — only reachable by the backend container.
+    networks:
+      - rift-internal
+
+  backend:
+    build: ./backend
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      JWT_SECRET: secret          # intentionally weak — V-001
+    depends_on:
+      - mongo
+    # Not exposed to the host — traffic comes through the nginx frontend.
+    networks:
+      - rift-internal
+
+  frontend:
+    build: ./frontend
+    environment:
+      # "backend" is the docker-compose service name, used by nginx envsubst.
+      # ECS Fargate uses "localhost" instead (shared network namespace).
+      BACKEND_HOST: backend
+    ports:
+      - "8080:80"      # app available at http://localhost:8080
+    depends_on:
+      - backend
+    networks:
+      - rift-internal
+
+networks:
+  rift-internal:
+    driver: bridge
+
+volumes:
+  mongo_data:
