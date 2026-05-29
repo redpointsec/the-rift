@@ -103,7 +103,10 @@ impl QueryRoot {
             }))
     }
 
-    // VULN: Unescaped regex input — ReDoS potential
+    // VULN V-018: Unescaped regex input passed directly to MongoDB $regex operator.
+    // (1) ReDoS — a crafted pattern with catastrophic backtracking pins a Mongo thread.
+    // (2) Regex injection — attacker controls match semantics; ".*" enumerates all users.
+    // No auth required: combine with V-004 to harvest usernames + hashes unauthenticated.
     async fn search_users(&self, ctx: &Context<'_>, query: String) -> Result<Vec<User>> {
         let db = ctx.data::<Arc<Db>>()?;
         if query.trim().is_empty() {
