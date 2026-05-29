@@ -9,10 +9,11 @@
 //     therift.gg domain that delivers victims to a phishing page.
 //
 //   V-016 — SSRF via Link Preview
-//     GET /api/preview?url=http://internal.therift.local/internal/config
+//     GET /api/preview?url=http://localhost:3000/api/v2/debug
 //     The server fetches the supplied URL with no SSRF protection.  Reachable
-//     targets include the internal vhost (V-014), cloud metadata endpoints
-//     (169.254.169.254), and any service on the backend's network.
+//     targets include localhost services, cloud metadata endpoints (169.254.169.254),
+//     and any host on the backend's network.  The V-014 vhost pivot also works if
+//     internal.therift.local resolves in the container's DNS (real deployments only).
 //
 //   V-017 — Path Traversal via File Export
 //     GET /api/export?file=../../../etc/passwd
