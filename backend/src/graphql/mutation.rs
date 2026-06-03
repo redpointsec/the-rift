@@ -223,6 +223,93 @@ impl MutationRoot {
         Ok(true)
     }
 
+    /// VULN V-002 — Admin action: delete any post regardless of ownership.
+    /// Gates on `claims.is_admin` read directly from the JWT — no database
+    /// check.  A forged token with `"is_admin": true` bypasses the owner
+    /// check that `deletePost` enforces.
+    async fn delete_any_post(&self, ctx: &Context<'_>, post_id: ID) -> Result<bool> {
+        let claims = ctx
+            .data::<crate::auth::Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+
+        // VULN V-002: trusts is_admin from JWT, no DB re-check
+        if !claims.is_admin {
+            return Err(Error::new("Admin only"));
+        }
+
+        let db = ctx.data::<Arc<Db>>()?;
+        let post_oid =
+            ObjectId::parse_str(post_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
+
+        let post = db
+            .posts
+            .find_one(doc! { "_id": &post_oid })
+            .await?
+            .ok_or_else(|| Error::new("Post not found"))?;
+
+        let comment_ids: Vec<ObjectId> = db
+            .comments
+            .find(doc! { "post_id": &post_oid })
+            .await?
+            .try_collect::<Vec<CommentDoc>>()
+            .await?
+            .into_iter()
+            .filter_map(|c| c.id)
+            .collect();
+
+        db.posts.delete_one(doc! { "_id": &post_oid }).await?;
+        db.comments.delete_many(doc! { "post_id": &post_oid }).await?;
+        db.likes
+            .delete_many(doc! { "target_id": &post_oid, "target_type": "post" })
+            .await?;
+        db.notifications
+            .delete_many(doc! { "target_id": &post_oid })
+            .await?;
+        if !comment_ids.is_empty() {
+            db.likes
+                .delete_many(
+                    doc! { "target_id": { "$in": &comment_ids }, "target_type": "comment" },
+                )
+                .await?;
+            db.notifications
+                .delete_many(doc! { "target_id": { "$in": &comment_ids } })
+                .await?;
+        }
+
+        // Suppress unused warning — post was fetched to confirm existence
+        let _ = post;
+        Ok(true)
+    }
+
+    /// VULN V-002 — Admin action: promote any user to admin in the database.
+    /// Gates on `claims.is_admin` from the JWT.  An attacker who forges an
+    /// admin token can call this to make their own account a *real* DB admin,
+    /// persisting privilege even after the forged token expires (or would have
+    /// expired if expiry were validated — see V-003).
+    async fn promote_user(&self, ctx: &Context<'_>, user_id: ID) -> Result<bool> {
+        let claims = ctx
+            .data::<crate::auth::Claims>()
+            .map_err(|_| Error::new("Not authenticated"))?;
+
+        // VULN V-002: trusts is_admin from JWT, no DB re-check
+        if !claims.is_admin {
+            return Err(Error::new("Admin only"));
+        }
+
+        let db = ctx.data::<Arc<Db>>()?;
+        let target_oid =
+            ObjectId::parse_str(user_id.as_str()).map_err(|_| Error::new("Invalid ID"))?;
+
+        db.users
+            .update_one(
+                doc! { "_id": &target_oid },
+                doc! { "$set": { "is_admin": true } },
+            )
+            .await?;
+
+        Ok(true)
+    }
+
     // Sends a friend request (pending — not auto-accepted)
     async fn add_friend(&self, ctx: &Context<'_>, user_id: ID) -> Result<bool> {
         let claims = ctx
