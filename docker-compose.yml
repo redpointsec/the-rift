@@ -14,6 +14,29 @@ services:
     # Not exposed to the host — only reachable by the backend container.
     networks:
       - rift-internal
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')", "--quiet"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  seeder:
+    image: node:20-alpine
+    working_dir: /seed
+    volumes:
+      - ./scripts:/seed
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+    depends_on:
+      mongo:
+        condition: service_healthy
+    # npm install ensures deps are present inside the container regardless of
+    # whether the host's node_modules are present or compatible.
+    command: sh -c "npm install --silent && node seed.mjs"
+    networks:
+      - rift-internal
+    restart: "no"
 
   backend:
     build: ./backend
@@ -21,7 +44,10 @@ services:
       MONGODB_URI: mongodb://mongo:27017
       JWT_SECRET: secret          # intentionally weak — V-001
     depends_on:
-      - mongo
+      mongo:
+        condition: service_healthy
+      seeder:
+        condition: service_completed_successfully
     # Not exposed to the host — traffic comes through the nginx frontend.
     networks:
       - rift-internal
