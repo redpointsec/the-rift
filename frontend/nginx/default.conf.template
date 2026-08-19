@@ -9,6 +9,21 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # ── SurveyorShim injection ────────────────────────────────────────────────
+    # index.html is baked at image-build time, so the per-environment shim
+    # config can't live in the SPA source. nginx splices it into the response
+    # instead; envsubst fills the ${SURVEYOR_*} placeholders at startup from
+    # the ECS task definition, exactly like BACKEND_HOST above.
+    #
+    # The Dockerfile defines all four vars with empty defaults so envsubst
+    # never leaves a literal "${SURVEYOR_...}" in the served HTML. With an
+    # empty ingestUrl the shim collects but never sends.
+    #
+    # mpaMode is false — The Rift is a client-routed SPA, so events should
+    # batch rather than flush on every full page load.
+    sub_filter_once on;
+    sub_filter '</head>' '<script>window.SurveyorShimConfig={ingestUrl:"${SURVEYOR_INGEST_URL}",apiKey:"${SURVEYOR_API_KEY}",appId:"${SURVEYOR_APP_ID}",sampleRate:1.0,mpaMode:false,debug:false};</script><script src="${SURVEYOR_SHIM_URL}" defer></script></head>';
+
     # ── WebSocket (must set Upgrade headers) ──────────────────────────────────
     location /ws {
         proxy_pass         http://${BACKEND_HOST}:3000;
